@@ -22,17 +22,14 @@ tests/
 │   │   ├── backfill              Historical data backfill
 │   │   ├── loader                Configuration loader
 │   │   └── writer                Configuration file writer
-│   └── cursor/                   Cursor provider tests
-│       ├── deduplicator          Event deduplication
-│       ├── otlp-mapper           Usage event to OTLP transformation
-│       └── state-manager         Sync state persistence
+│   └── copilot/                  GitHub Copilot provider tests
 ├── integration/
-│   ├── e2e.test.ts               E2E suite (live API, 3 providers)
+│   ├── e2e.test.ts               E2E suite (live API, per provider)
 │   ├── cli-binaries.test.ts      Binary availability and --help checks
 │   ├── otlp-client.test.ts       OTLP client against mock capture server
 │   └── provider-e2e.test.ts      Provider-specific integration (requires provider keys)
 └── helpers/
-    ├── fixtures.ts               Cursor test data factories
+    ├── fixtures.ts               Copilot test data factories
     ├── otlp-fixtures.ts          OTLP payload fixtures and constants
     ├── otlp-capture-server.ts    Mock OTLP HTTP server
     └── otlp-validator.ts         OTLP payload structure validator
@@ -52,7 +49,7 @@ npm run test:watch                # Run in watch mode
 
 ```bash
 npm run test:core                 # Unit tests for _core module
-npm run test:cursor               # Unit tests for Cursor provider
+npm run test:copilot              # Unit tests for GitHub Copilot provider
 npm run test:integration          # All integration tests (cli-binaries, otlp-client)
 ```
 
@@ -70,7 +67,6 @@ Single provider:
 ```bash
 REVENIUM_E2E_PROVIDER=claude-code npm run test:e2e
 REVENIUM_E2E_PROVIDER=gemini-cli  npm run test:e2e
-REVENIUM_E2E_PROVIDER=cursor      npm run test:e2e
 ```
 
 Provider integration (requires real provider API keys):
@@ -78,7 +74,6 @@ Provider integration (requires real provider API keys):
 ```bash
 CLAUDE_CODE_PROVIDER_KEY=... npm run test:provider-e2e
 GEMINI_CLI_PROVIDER_KEY=...  npm run test:provider-e2e
-CURSOR_PROVIDER_KEY=...      npm run test:provider-e2e
 ```
 
 ### Linting and Formatting
@@ -112,7 +107,7 @@ The test process runs in an isolated environment with:
 |----------|----------|---------|-------------|
 | `REVENIUM_E2E_API_KEY` | Yes | - | Revenium metering key (`rev_mk_`; `hak_` and `rev_sk_` still accepted) |
 | `REVENIUM_E2E_ENDPOINT` | No | `https://api.revenium.ai` | Base API endpoint |
-| `REVENIUM_E2E_PROVIDER` | No | `all` | Provider filter: `all`, `claude-code`, `gemini-cli`, `cursor` |
+| `REVENIUM_E2E_PROVIDER` | No | `all` | Provider filter: `all`, `claude-code`, `gemini-cli`, `codex` |
 
 ### Provider Configuration
 
@@ -132,11 +127,6 @@ Each provider writes different environment files to simulate a real user setup:
 - `GEMINI_TELEMETRY_OTLP_PROTOCOL=http`
 - `GEMINI_TELEMETRY_LOG_PROMPTS=true`
 - `OTEL_RESOURCE_ATTRIBUTES` (legacy fixtures only: the API key as a resource attribute)
-
-**Cursor** (`~/.cursor/revenium/revenium.env`):
-- `REVENIUM_CURSOR_API_KEY` (placeholder)
-- `REVENIUM_API_KEY`
-- `REVENIUM_ENDPOINT`
 
 ### Success Criteria
 
@@ -172,13 +162,12 @@ Required repository secrets:
 
 ### Version Check Workflows
 
-Three daily workflows monitor upstream provider npm releases and automatically trigger e2e tests:
+Two daily workflows monitor upstream provider npm releases and automatically trigger e2e tests:
 
 | Workflow | Package | Cron (UTC) |
 |----------|---------|------------|
 | `claude-code-version-check.yml` | `@anthropic-ai/claude-code` | 09:00 |
 | `gemini-cli-version-check.yml` | Gemini CLI | 09:00 |
-| `cursor-version-check.yml` | Cursor | 09:00 |
 
 When a new version is detected:
 1. Creates a GitHub issue with a testing checklist
@@ -205,7 +194,7 @@ Validates OTLP payload structure compliance:
 
 ### Fixtures
 
-- `fixtures.ts`: factories for `CursorConfig`, `CursorUsageEvent`, `SyncState`
+- `fixtures.ts`: factories for `CopilotConfig`, `CopilotUsageDay`, `CopilotUsageBreakdown`, `BillingUsageItem`, `SyncState`
 - `otlp-fixtures.ts`: constants for required log attribute keys, provider service names, body patterns, and `createProviderTestPayload()` factory
 
 ## Configuration

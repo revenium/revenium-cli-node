@@ -7,7 +7,7 @@ import {
   getManagementEndpoint,
   findUnknownKeys,
 } from "../../../src/_core/config/loader.js";
-import { ENV_KEYS as CURSOR_ENV_KEYS } from "../../../src/cursor/constants.js";
+import { ENV_KEYS as COPILOT_ENV_KEYS } from "../../../src/copilot/constants.js";
 
 describe("parseEnvContent", () => {
   it("parses simple KEY=VALUE", () => {
@@ -266,7 +266,7 @@ describe("getManagementEndpoint", () => {
 });
 
 describe("findUnknownKeys", () => {
-  const CURSOR_KEYS = Object.values(CURSOR_ENV_KEYS);
+  const COPILOT_KEYS = Object.values(COPILOT_ENV_KEYS);
 
   it("reports a retired key name written from the old README", () => {
     const content = [
@@ -274,27 +274,27 @@ describe("findUnknownKeys", () => {
       "REVENIUM_EMAIL=developer@company.com",
     ].join("\n");
 
-    expect(findUnknownKeys(content, CURSOR_KEYS)).toEqual(["REVENIUM_EMAIL"]);
+    expect(findUnknownKeys(content, COPILOT_KEYS)).toEqual(["REVENIUM_EMAIL"]);
   });
 
   it("reports nothing when every key is known", () => {
     const content = [
-      `${CURSOR_ENV_KEYS.REVENIUM_CURSOR_API_KEY}=key_cursoradmin123`,
-      `${CURSOR_ENV_KEYS.REVENIUM_API_KEY}=hak_tenant_abc123xyz`,
-      `${CURSOR_ENV_KEYS.SUBSCRIBER_EMAIL}=developer@company.com`,
+      `${COPILOT_ENV_KEYS.SUBSCRIPTION_TIER}=business`,
+      `${COPILOT_ENV_KEYS.REVENIUM_API_KEY}=hak_tenant_abc123xyz`,
+      `${COPILOT_ENV_KEYS.SUBSCRIBER_EMAIL}=developer@company.com`,
     ].join("\n");
 
-    expect(findUnknownKeys(content, CURSOR_KEYS)).toEqual([]);
+    expect(findUnknownKeys(content, COPILOT_KEYS)).toEqual([]);
   });
 
   it("ignores comments and blank lines", () => {
-    const content = `# REVENIUM_EMAIL=developer@company.com\n\n${CURSOR_ENV_KEYS.REVENIUM_API_KEY}=hak_tenant_abc123xyz\n`;
+    const content = `# REVENIUM_EMAIL=developer@company.com\n\n${COPILOT_ENV_KEYS.REVENIUM_API_KEY}=hak_tenant_abc123xyz\n`;
 
-    expect(findUnknownKeys(content, CURSOR_KEYS)).toEqual([]);
+    expect(findUnknownKeys(content, COPILOT_KEYS)).toEqual([]);
   });
 
   it("reports an exported key by its name, without the prefix", () => {
-    expect(findUnknownKeys("export REVENIUM_EMAIL=developer@company.com", CURSOR_KEYS)).toEqual([
+    expect(findUnknownKeys("export REVENIUM_EMAIL=developer@company.com", COPILOT_KEYS)).toEqual([
       "REVENIUM_EMAIL",
     ]);
   });
@@ -304,7 +304,7 @@ describe("findUnknownKeys", () => {
       "\n",
     );
 
-    expect(findUnknownKeys(content, CURSOR_KEYS)).toEqual([
+    expect(findUnknownKeys(content, COPILOT_KEYS)).toEqual([
       "AAA_FIRST",
       "REVENIUM_EMAIL",
       "ZZZ_LAST",
@@ -312,12 +312,12 @@ describe("findUnknownKeys", () => {
   });
 
   it("treats a key differing only in case as unknown", () => {
-    expect(findUnknownKeys("revenium_api_key=hak_tenant_abc123xyz", CURSOR_KEYS)).toEqual([
+    expect(findUnknownKeys("revenium_api_key=hak_tenant_abc123xyz", COPILOT_KEYS)).toEqual([
       "revenium_api_key",
     ]);
   });
 
   it("reports nothing for an empty file", () => {
-    expect(findUnknownKeys("", CURSOR_KEYS)).toEqual([]);
+    expect(findUnknownKeys("", COPILOT_KEYS)).toEqual([]);
   });
 });

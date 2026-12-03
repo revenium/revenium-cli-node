@@ -156,34 +156,6 @@ describe.skipIf(shouldSkip("gemini-cli"))("gemini-cli e2e", () => {
   });
 });
 
-describe.skipIf(shouldSkip("cursor"))("cursor e2e", () => {
-  let tempHome: string;
-
-  beforeAll(() => {
-    tempHome = createTempHome();
-    const cursorReveniumDir = join(tempHome, ".cursor", "revenium");
-    mkdirSync(cursorReveniumDir, { recursive: true });
-
-    writeFileSync(
-      join(cursorReveniumDir, "revenium.env"),
-      [
-        `REVENIUM_CURSOR_API_KEY=e2e-placeholder`,
-        `REVENIUM_API_KEY=${apiKey}`,
-        `REVENIUM_ENDPOINT=${baseEndpoint}`,
-      ].join("\n"),
-    );
-  });
-
-  afterAll(() => {
-    rmSync(tempHome, { recursive: true, force: true });
-  });
-
-  it("sends test metric and reports success", () => {
-    const output = runCli("cursor/cli/index.js", ["test"], tempHome);
-    assertSuccess(output);
-  });
-});
-
 describe.skipIf(shouldSkip("codex"))("codex e2e", () => {
   let tempHome: string;
   let codexDir: string;

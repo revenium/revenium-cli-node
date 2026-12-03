@@ -25,3 +25,7 @@ Thumbs.db
 .vscode/
 *.sw?
 
+# Drift engine, materialized from revvie-sdlc/drift-engine by /cli-api-drift-local.
+.claude/commands/cli-api-drift*
+!.claude/commands/cli-api-drift-local.md
+

@@ -10,9 +10,14 @@ on:
         required: false
         type: string
         default: 'manual'
+      token-limit:
+        description: 'Skip the refresh when the library holds this many tokens or more, as a whole number (Context7 refuses automatic refresh above 1000000)'
+        required: false
+        type: string
+        default: '1000000'
     outputs:
       status:
-        description: 'Refresh result: success or failure'
+        description: 'Refresh result: success, skipped (library over the size limit) or failure'
         value: ${{ jobs.refresh.outputs.status }}
 
   workflow_dispatch:
@@ -26,25 +31,87 @@ on:
         required: false
         type: string
         default: 'manual'
+      token-limit:
+        description: 'Skip the refresh when the library holds this many tokens or more, as a whole number'
+        required: false
+        type: string
+        default: '1000000'
 
 permissions: {}
 
 jobs:
   refresh:
     runs-on: ubuntu-latest
+    concurrency:
+      group: context7-refresh-${{ inputs.library-id }}
+      cancel-in-progress: false
     outputs:
       status: ${{ steps.refresh.outputs.status }}
+    env:
+      LIBRARY_ID: ${{ inputs.library-id }}
+      CONTEXT7_TOKEN_LIMIT: ${{ inputs.token-limit || '1000000' }}
+      MANUAL_REFRESH_URL: 'https://github.com/upstash/context7/issues/new/choose'
 
     steps:
       - name: Mask API Key
         run: echo "::add-mask::${{ secrets.CONTEXT7_API_KEY_REVENIUM }}"
 
+      - name: Name the state cache
+        id: state-key
+        run: |
+          slug=$(printf '%s' "$LIBRARY_ID" | tr -c 'A-Za-z0-9_.-' '-')
+          echo "slug=${slug}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore previous refresh state
+        uses: actions/cache/restore@v4
+        with:
+          path: .context7-state
+          key: context7-state-${{ steps.state-key.outputs.slug }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: context7-state-${{ steps.state-key.outputs.slug }}-
+
+      - name: Check library size
+        id: size
+        env:
+          CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY_REVENIUM }}
+        run: |
+          if ! [[ "$CONTEXT7_TOKEN_LIMIT" =~ ^[0-9]+$ ]]; then
+            echo "::error::token-limit must be a whole number, got '${CONTEXT7_TOKEN_LIMIT}'"
+            exit 1
+          fi
+
+          search_query="${LIBRARY_ID##*/}"
+          search=$(curl -s --max-time 30 --retry 2 --retry-delay 5 \
+            -H "Authorization: Bearer ${CONTEXT7_API_KEY}" \
+            "https://context7.com/api/v1/search?query=${search_query}" || true)
+          tokens=$(echo "$search" | jq -r --arg id "$LIBRARY_ID" \
+            'first(.results[]? | select(.id == $id) | .totalTokens) // empty' 2>/dev/null || true)
+
+          if ! [[ "$tokens" =~ ^[0-9]+$ ]]; then
+            echo "over_limit=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Could not read the size of ${LIBRARY_ID} from the Context7 search API; refreshing without the size check."
+          elif [ "$tokens" -ge "$CONTEXT7_TOKEN_LIMIT" ]; then
+            echo "over_limit=true" >> "$GITHUB_OUTPUT"
+            echo "tokens=${tokens}" >> "$GITHUB_OUTPUT"
+          else
+            echo "over_limit=false" >> "$GITHUB_OUTPUT"
+            echo "tokens=${tokens}" >> "$GITHUB_OUTPUT"
+            echo "${LIBRARY_ID} holds ${tokens} tokens, under the ${CONTEXT7_TOKEN_LIMIT} limit."
+          fi
+
       - name: Refresh Context7 Index
         id: refresh
         env:
           CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY_REVENIUM }}
-          LIBRARY_ID: ${{ inputs.library-id }}
+          OVER_LIMIT: ${{ steps.size.outputs.over_limit }}
+          TOKENS: ${{ steps.size.outputs.tokens }}
         run: |
+          if [ "$OVER_LIMIT" = "true" ]; then
+            echo "status=skipped" >> "$GITHUB_OUTPUT"
+            echo "state=over_limit" >> "$GITHUB_OUTPUT"
+            echo "::warning::Context7 refresh skipped: ${LIBRARY_ID} holds ${TOKENS} tokens, at or above the ${CONTEXT7_TOKEN_LIMIT} limit for automatic refresh. Request a manual refresh at ${MANUAL_REFRESH_URL}"
+            exit 0
+          fi
+
           payload=$(jq -n --arg id "$LIBRARY_ID" '{"libraryName": $id}')
 
           response=$(curl -s -w "\n%{http_code}" \
@@ -53,41 +120,107 @@ jobs:
             -X POST "https://context7.com/api/v1/refresh" \
             -H "Authorization: Bearer ${CONTEXT7_API_KEY}" \
             -H "Content-Type: application/json" \
-            -d "$payload")
+            -d "$payload" || true)
 
           http_code=$(echo "$response" | tail -n1)
           body=$(echo "$response" | sed '$d')
 
           if [ "$http_code" -ge 200 ] && [ "$http_code" -lt 300 ]; then
             echo "status=success" >> "$GITHUB_OUTPUT"
+            echo "state=ok" >> "$GITHUB_OUTPUT"
             echo "Context7 refreshed: ${LIBRARY_ID}"
           else
             echo "status=failure" >> "$GITHUB_OUTPUT"
+            echo "state=failing" >> "$GITHUB_OUTPUT"
             echo "::error::Context7 refresh failed (HTTP ${http_code}): $(echo "${body}" | head -c 200)"
-            exit 1
           fi
 
-      - name: Notify Slack on Failure
-        if: failure()
+      - name: Compare with previous state
+        id: transition
+        env:
+          STATE: ${{ steps.refresh.outputs.state }}
+          STATE_FILE: .context7-state/${{ steps.state-key.outputs.slug }}
+        run: |
+          previous=$(cat "$STATE_FILE" 2>/dev/null || true)
+          echo "previous=${previous:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "previous_raw=${previous}" >> "$GITHUB_OUTPUT"
+
+          if [ "$STATE" = "$previous" ]; then
+            echo "alert=false" >> "$GITHUB_OUTPUT"
+            echo "State unchanged (${STATE}); no alert."
+          elif [ -z "$previous" ] && [ "$STATE" = "ok" ]; then
+            echo "alert=false" >> "$GITHUB_OUTPUT"
+            echo "No previous state and refresh is working; no alert."
+          else
+            echo "alert=true" >> "$GITHUB_OUTPUT"
+            echo "State changed from ${previous:-unknown} to ${STATE}; alerting."
+          fi
+
+      - name: Notify Slack on state change
+        id: notify
+        if: steps.transition.outputs.alert == 'true'
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_USER_ID: ${{ secrets.SLACK_ADMIN_USER_ID }}
-          LIBRARY_ID: ${{ inputs.library-id }}
           SOURCE_ID: ${{ inputs.source }}
+          STATE: ${{ steps.refresh.outputs.state }}
+          PREVIOUS: ${{ steps.transition.outputs.previous }}
+          TOKENS: ${{ steps.size.outputs.tokens }}
         run: |
+          icon=":warning:"
+          case "$STATE" in
+            over_limit) detail="Library holds ${TOKENS} tokens, at or above the ${CONTEXT7_TOKEN_LIMIT} limit for automatic refresh. Refresh skipped until it is smaller or refreshed by hand: ${MANUAL_REFRESH_URL}" ;;
+            failing) detail="The refresh request was refused or failed. See the run log." ;;
+            *) icon=":white_check_mark:"; detail="Refresh is working again." ;;
+          esac
+
           payload=$(jq -n \
             --arg channel "$SLACK_USER_ID" \
             --arg library "$LIBRARY_ID" \
             --arg source "$SOURCE_ID" \
+            --arg state "$STATE" \
+            --arg previous "$PREVIOUS" \
+            --arg detail "$detail" \
+            --arg icon "$icon" \
             --arg repo "${{ github.repository }}" \
             --arg run_url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            '{channel: $channel, text: (":warning: *Context7 Refresh Failed*\n\n*Library:* " + $library + "\n*Source:* " + $source + "\n*Repo:* " + $repo + "\n*Run:* " + $run_url)}')
+            '{channel: $channel, text: ($icon + " *Context7 Refresh: " + $previous + " -> " + $state + "*\n\n*Library:* " + $library + "\n" + $detail + "\n*Source:* " + $source + "\n*Repo:* " + $repo + "\n*Run:* " + $run_url)}')
 
-          slack_response=$(curl -s -X POST https://slack.com/api/chat.postMessage \
+          slack_response=$(curl -s --max-time 30 -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
             -H "Content-Type: application/json" \
-            -d "$payload")
+            -d "$payload" || true)
 
-          if ! echo "$slack_response" | jq -e '.ok' > /dev/null 2>&1; then
-            echo "::warning::Slack notification delivery failed: $(echo "$slack_response" | jq -r '.error // "unknown error"')"
+          if echo "$slack_response" | jq -e '.ok == true' > /dev/null 2>&1; then
+            echo "delivered=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "delivered=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Slack notification delivery failed, the alert is retried on the next run: $(echo "$slack_response" | jq -r '.error // "no response"' 2>/dev/null || echo 'no response')"
           fi
+
+      - name: Record refresh state
+        env:
+          STATE: ${{ steps.refresh.outputs.state }}
+          PREVIOUS_RAW: ${{ steps.transition.outputs.previous_raw }}
+          ALERT: ${{ steps.transition.outputs.alert }}
+          DELIVERED: ${{ steps.notify.outputs.delivered }}
+          STATE_FILE: .context7-state/${{ steps.state-key.outputs.slug }}
+        run: |
+          recorded="$STATE"
+          if [ "$ALERT" = "true" ] && [ "$DELIVERED" != "true" ]; then
+            recorded="$PREVIOUS_RAW"
+          fi
+
+          mkdir -p "$(dirname "$STATE_FILE")"
+          printf '%s' "$recorded" > "$STATE_FILE"
+          echo "Recorded state: ${recorded:-unknown}"
+
+      - name: Save refresh state
+        uses: actions/cache/save@v4
+        with:
+          path: .context7-state
+          key: context7-state-${{ steps.state-key.outputs.slug }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Fail on refresh error
+        if: steps.refresh.outputs.state == 'failing'
+        run: exit 1

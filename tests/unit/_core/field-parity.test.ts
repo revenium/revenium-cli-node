@@ -13,9 +13,7 @@ import {
   createOtlpPayload,
   type ParsedRecord,
 } from "../../../src/claude-code/commands/backfill.js";
-import { buildOtlpPayload } from "../../../src/cursor/core/transform/otlp-mapper.js";
 import { createTestPayload } from "../../../src/_core/api/health-check.js";
-import { createUsageEvent, createCursorConfig } from "../../helpers/fixtures.js";
 
 const TOKEN_FIELD_KEYS = [
   "input_tokens",
@@ -44,6 +42,8 @@ function makeClaudeRecord(): ParsedRecord {
     messageId: "msg_123",
     stopReason: "end_turn",
     toolNames: ["Read", "Edit"],
+    querySource: "repl_main_thread",
+    entrypoint: "cli",
   };
 }
 
@@ -120,7 +120,7 @@ describe("Field Registry consistency", () => {
   });
 
   it("all platforms have a service.name, scope name, and body value", () => {
-    const platforms: Platform[] = ["claude-code", "cursor", "gemini"];
+    const platforms: Platform[] = ["claude-code", "gemini", "copilot"];
     for (const p of platforms) {
       expect(SERVICE_NAMES[p]).toBeTruthy();
       expect(SCOPE_NAMES[p]).toBeTruthy();
@@ -213,72 +213,6 @@ describe("Claude Code backfill field parity", () => {
   });
 });
 
-describe("Cursor OTLP mapper field parity", () => {
-  it("token fields use stringValue", () => {
-    const payload = buildOtlpPayload([createUsageEvent()], createCursorConfig());
-    const attrs = extractLogAttributes(payload);
-
-    for (const fieldKey of TOKEN_FIELD_KEYS) {
-      const attr = attrs.find((a) => a.key === fieldKey);
-      expect(attr, `${fieldKey} should be present`).toBeDefined();
-      if (attr) {
-        expect(getValueType(attr), `${fieldKey} should use stringValue`).toBe("stringValue");
-      }
-    }
-  });
-
-  it("includes all required log fields for cursor", () => {
-    const payload = buildOtlpPayload([createUsageEvent()], createCursorConfig());
-    const attrs = extractLogAttributes(payload);
-    const presentKeys = attrs.map((a) => a.key);
-
-    const requiredFields = getRequiredFieldsForPlatform("cursor", "log");
-    for (const field of requiredFields) {
-      expect(presentKeys, `missing required field: ${field.key}`).toContain(field.key);
-    }
-  });
-
-  it("all log attributes exist in the field registry", () => {
-    const payload = buildOtlpPayload([createUsageEvent()], createCursorConfig());
-    const attrs = extractLogAttributes(payload);
-    const registeredKeys = getFieldsForPlatform("cursor", "log").map((f) => f.key);
-
-    for (const attr of attrs) {
-      expect(registeredKeys, `unregistered field: ${attr.key}`).toContain(attr.key);
-    }
-  });
-
-  it("all log attribute types match the registry", () => {
-    const payload = buildOtlpPayload([createUsageEvent()], createCursorConfig());
-    const attrs = extractLogAttributes(payload);
-    const registry = getFieldsForPlatform("cursor", "log");
-
-    for (const attr of attrs) {
-      const def = registry.find((f) => f.key === attr.key);
-      if (!def) continue;
-      expect(getValueType(attr), `${attr.key} type mismatch`).toBe(def.type);
-    }
-  });
-
-  it("service.name matches registry", () => {
-    const payload = buildOtlpPayload([createUsageEvent()], createCursorConfig());
-    const attrs = extractResourceAttributes(payload);
-    const serviceName = attrs.find((a) => a.key === "service.name");
-    expect(serviceName?.value.stringValue).toBe(SERVICE_NAMES["cursor"]);
-  });
-
-  it("scope.name matches registry", () => {
-    const payload = buildOtlpPayload([createUsageEvent()], createCursorConfig());
-    expect(extractScopeName(payload)).toBe(SCOPE_NAMES["cursor"]);
-  });
-
-  it("body value matches registry", () => {
-    const payload = buildOtlpPayload([createUsageEvent()], createCursorConfig());
-    const body = payload.resourceLogs[0].scopeLogs[0].logRecords[0].body;
-    expect(body.stringValue).toBe(LOG_BODY_VALUES["cursor"]);
-  });
-});
-
 describe("Gemini health-check field parity", () => {
   afterEach(() => {
     delete process.env.REVENIUM_SUBSCRIBER_EMAIL;
@@ -352,29 +286,23 @@ describe("Cross-SDK token field type consistency", () => {
 
   it("all SDKs encode token fields with the same OTLP type", () => {
     const claudePayload = createOtlpPayload([makeClaudeRecord()], {});
-    const cursorPayload = buildOtlpPayload([createUsageEvent()], createCursorConfig());
     const geminiPayload = createTestPayload("test-session", "gemini-cli");
 
     const claudeAttrs = extractLogAttributes(claudePayload);
-    const cursorAttrs = extractLogAttributes(cursorPayload);
     const geminiAttrs = extractLogAttributes(geminiPayload);
 
     for (const fieldKey of TOKEN_FIELD_KEYS) {
       const claudeAttr = claudeAttrs.find((a) => a.key === fieldKey);
-      const cursorAttr = cursorAttrs.find((a) => a.key === fieldKey);
       const geminiAttr = geminiAttrs.find((a) => a.key === fieldKey);
 
       expect(claudeAttr, `${fieldKey} missing in claude-code`).toBeDefined();
-      expect(cursorAttr, `${fieldKey} missing in cursor`).toBeDefined();
       expect(geminiAttr, `${fieldKey} missing in gemini`).toBeDefined();
 
-      if (claudeAttr && cursorAttr && geminiAttr) {
+      if (claudeAttr && geminiAttr) {
         const claudeType = getValueType(claudeAttr);
-        const cursorType = getValueType(cursorAttr);
         const geminiType = getValueType(geminiAttr);
 
-        expect(claudeType, `${fieldKey}: claude-code vs cursor type mismatch`).toBe(cursorType);
-        expect(cursorType, `${fieldKey}: cursor vs gemini type mismatch`).toBe(geminiType);
+        expect(claudeType, `${fieldKey}: claude-code vs gemini type mismatch`).toBe(geminiType);
         expect(claudeType, `${fieldKey}: should be stringValue per registry`).toBe("stringValue");
       }
     }

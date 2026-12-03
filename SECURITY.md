@@ -27,7 +27,6 @@ When using this CLI tool:
 2. **Config Files**: The tool stores config with restricted permissions (0o600) in:
    - Claude Code: `~/.claude/revenium.env`
    - Gemini CLI: `~/.gemini/revenium.env`
-   - Cursor IDE: `~/.cursor/revenium/revenium.env`
 3. **Network Security**: All connections use HTTPS
 4. **Updates**: Keep the package updated to the latest version
 
@@ -41,8 +40,6 @@ This tool sends usage telemetry via OTLP format. The data transmitted includes:
 - Cost multiplier (subscription tier)
 - Email (when configured by the user for attribution)
 - Organization and product name (when configured)
-
-For Cursor IDE specifically, additional billing metadata is included (token fee, request costs, billing kind).
 
 No conversation content is transmitted.
 
