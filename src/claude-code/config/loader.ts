@@ -11,7 +11,6 @@ import {
 import { ENV_VARS } from "../constants.js";
 import { REVENIUM_ENV_FILE, DEFAULT_REVENIUM_URL } from "../../_core/constants.js";
 import { getFixedClaudeHomeDir } from "./claude-config-dir.js";
-import { getConfigPath as getCursorConfigPath } from "../../cursor/config/loader.js";
 
 export interface ClaudeCodeConfig {
   apiKey: string;
@@ -37,25 +36,11 @@ export function getConfigPath(): string {
   if (override && override.trim()) {
     return override.trim();
   }
-  const claudePath = join(getFixedClaudeHomeDir(), REVENIUM_ENV_FILE);
-  if (existsSync(claudePath)) {
-    return claudePath;
-  }
-  // Cursor-only machines have no ~/.claude/revenium.env, so fall back to the config Cursor's
-  // own setup wrote.
-  const cursorPath = getCursorConfigPath();
-  if (existsSync(cursorPath)) {
-    return cursorPath;
-  }
-  return claudePath;
+  return join(getFixedClaudeHomeDir(), REVENIUM_ENV_FILE);
 }
 
 export function configExists(): boolean {
   return existsSync(getConfigPath());
-}
-
-export function isCursorProvidedConfig(): boolean {
-  return getConfigPath() === getCursorConfigPath();
 }
 
 function extractApiKeyFromHeaders(headers: string): string | undefined {
@@ -64,19 +49,11 @@ function extractApiKeyFromHeaders(headers: string): string | undefined {
 }
 
 function resolveApiKey(env: Record<string, string>): string | undefined {
-  // Within a single file the OTLP header key wins: it is the form the Claude Code exporter
-  // actually sends, so a file carrying both must stay consistent with what is metered.
-  const fromHeaders = extractApiKeyFromHeaders(env[ENV_VARS.OTLP_HEADERS] || "");
-  if (fromHeaders) {
-    return fromHeaders;
-  }
-  return env[ENV_VARS.CURSOR_API_KEY]?.trim() || undefined;
+  return extractApiKeyFromHeaders(env[ENV_VARS.OTLP_HEADERS] || "");
 }
 
 function resolveEndpoint(env: Record<string, string>): string {
-  return extractBaseEndpoint(
-    env[ENV_VARS.OTLP_ENDPOINT] || env[ENV_VARS.CURSOR_ENDPOINT] || DEFAULT_REVENIUM_URL,
-  );
+  return extractBaseEndpoint(env[ENV_VARS.OTLP_ENDPOINT] || DEFAULT_REVENIUM_URL);
 }
 
 export async function loadConfig(): Promise<ClaudeCodeConfig | null> {
@@ -110,14 +87,10 @@ export async function loadConfig(): Promise<ClaudeCodeConfig | null> {
     const organizationName =
       resourceAttrs["organization.name"] ||
       resourceAttrs["organization.id"] ||
-      env[ENV_VARS.ORGANIZATION_ID] ||
-      env[ENV_VARS.CURSOR_ORGANIZATION_NAME];
+      env[ENV_VARS.ORGANIZATION_ID];
 
     const productName =
-      resourceAttrs["product.name"] ||
-      resourceAttrs["product.id"] ||
-      env[ENV_VARS.PRODUCT_ID] ||
-      env[ENV_VARS.CURSOR_PRODUCT_NAME];
+      resourceAttrs["product.name"] || resourceAttrs["product.id"] || env[ENV_VARS.PRODUCT_ID];
 
     return {
       apiKey,

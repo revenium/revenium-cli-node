@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [2.2.0] - 2026-12-03
+
+This minor release breaks two behaviours earlier 2.x releases kept: `revenium-cursor backfill`,
+`status` and `test`, which `2.0.0` said were unaffected by the `sync` deprecation, now exit 1, and
+`revenium-metering status` no longer reads `~/.cursor/revenium/revenium.env`. A script that relies
+on either should stay on `2.1.0`.
+
+### Deprecated
+
+- `revenium-cursor` is a stub. Every subcommand (`setup`, `status`, `test`, `sync`, `reset`,
+  `backfill`) prints that Cursor metering is no longer supported and exits 1 without prompting,
+  writing or sending anything, so a script that still calls it fails visibly instead of
+  configuring a credential Revenium discards. `--help` still lists the subcommands. The binary
+  itself is removed in `3.0.0`.
+
+### Removed
+
+- Cursor metering: the Cursor Admin API client, the sync and backfill engines, the
+  `~/.cursor/revenium/` configuration writer and the `cursor` telemetry platform. The directory
+  `~/.cursor/revenium/`, which holds the Cursor Admin API key in plain text, is no longer read and
+  can be deleted by hand.
+- `revenium-metering status` no longer falls back to `~/.cursor/revenium/revenium.env` when
+  `~/.claude/revenium.env` is missing: it reports the Claude Code file as missing and `--fix`
+  always re-applies the Claude Code settings. `REVENIUM_CONFIG_PATH` still overrides the path.
+
+### Fixed
+
+- `revenium-metering backfill` now sends the label of each call it imports: main conversation,
+  helper agent, compaction, prompt suggestion or side question. Revenium can then tell an
+  engineer's own calls from helper-agent calls, so the morning bar chart no longer goes blank
+  after an import. It also sends the surface the session was launched from (`cli`, `sdk-cli`).
+  Calls imported by earlier versions keep no label. Upgrade the CLI before importing, because an
+  older install still sends no label.
+
 ## [2.1.0] - 2026-11-05
 
 ### Changed
@@ -653,6 +689,7 @@ Maintenance release. No functional changes to the CLI.
 - OTLP telemetry format for usage data transmission
 - 106 unit and integration tests
 
+[2.2.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v2.2.0
 [2.1.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v2.1.0
 [2.0.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v2.0.0
 [1.3.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v1.3.0

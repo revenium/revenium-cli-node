@@ -12,24 +12,15 @@ vi.mock("node:os", async () => {
 
 vi.mock("inquirer", () => ({ default: { prompt: vi.fn(async () => ({})) } }));
 
-vi.mock("../../src/cursor/core/cursor-client.js", async () => {
-  const actual = await vi.importActual<typeof import("../../src/cursor/core/cursor-client.js")>(
-    "../../src/cursor/core/cursor-client.js",
-  );
-  return { ...actual, testConnectivity: vi.fn(async () => true) };
-});
-
 import { OTLP_PATH } from "../../src/_core/constants.js";
 import { createOtlpCaptureServer, type OtlpCaptureServer } from "../helpers/otlp-capture-server.js";
 import { setupCommand as claudeSetupCommand } from "../../src/claude-code/commands/setup.js";
 import { setupCommand as geminiSetupCommand } from "../../src/gemini-cli/commands/setup.js";
 import { setupCommand as copilotSetupCommand } from "../../src/copilot/commands/setup.js";
-import { setupCommand as cursorSetupCommand } from "../../src/cursor/commands/setup.js";
 import { setupAction as codexSetupCommand } from "../../src/codex-cli/commands/setup.js";
 import { loadConfig as loadClaudeConfig } from "../../src/claude-code/config/loader.js";
 import { loadConfig as loadGeminiConfig } from "../../src/gemini-cli/config/loader.js";
 import { loadConfig as loadCopilotConfig } from "../../src/copilot/config/loader.js";
-import { loadConfig as loadCursorConfig } from "../../src/cursor/config/loader.js";
 import { readCodexToml } from "../../src/codex-cli/config/loader.js";
 import { testCommand as claudeTestCommand } from "../../src/claude-code/commands/test.js";
 import { statusCommand as claudeStatusCommand } from "../../src/claude-code/commands/status.js";
@@ -37,14 +28,12 @@ import { backfillCommand as claudeBackfillCommand } from "../../src/claude-code/
 import { testCommand as geminiTestCommand } from "../../src/gemini-cli/commands/test.js";
 import { statusCommand as geminiStatusCommand } from "../../src/gemini-cli/commands/status.js";
 import { testCommand as copilotTestCommand } from "../../src/copilot/commands/test.js";
-import { testCommand as cursorTestCommand } from "../../src/cursor/commands/test.js";
 import { testAction as codexTestCommand } from "../../src/codex-cli/commands/test.js";
 import { statusAction as codexStatusCommand } from "../../src/codex-cli/commands/status.js";
 import { backfillAction as codexBackfillCommand } from "../../src/codex-cli/commands/backfill.js";
 
 const GATEWAY_PREFIX = "/revenium";
 const API_KEY = "hak_tenant_prefixedkey123";
-const CURSOR_API_KEY = "key_cursoradmin123";
 
 function writeClaudeSessionRecord(): void {
   const projectDir = join(home.path, ".claude", "projects", "demo");
@@ -135,12 +124,6 @@ describe("path-prefixed gateway endpoint", () => {
       endpoint: setupEndpoint,
       subscriptionTier: "business",
     });
-    await cursorSetupCommand({
-      cursorApiKey: CURSOR_API_KEY,
-      reveniumApiKey: API_KEY,
-      endpoint: setupEndpoint,
-      subscriptionTier: "business",
-    });
 
     writeClaudeSessionRecord();
     writeCodexRolloutFile();
@@ -171,7 +154,6 @@ describe("path-prefixed gateway endpoint", () => {
     expect((await loadClaudeConfig())?.endpoint).toBe(server.baseUrl);
     expect((await loadGeminiConfig())?.endpoint).toBe(server.baseUrl);
     expect((await loadCopilotConfig())?.reveniumEndpoint).toBe(server.baseUrl);
-    expect((await loadCursorConfig())?.reveniumEndpoint).toBe(server.baseUrl);
     expect(await readCodexToml(codexConfigPath())).toContain(
       `${server.baseUrl}${OTLP_PATH}/v1/logs`,
     );
@@ -225,10 +207,5 @@ describe("path-prefixed gateway endpoint", () => {
   it("sends Copilot test metrics to the prefixed path", async () => {
     await copilotTestCommand();
     expectPrefixedOtlpRequests("traces");
-  });
-
-  it("sends Cursor test metrics to the prefixed path", async () => {
-    await cursorTestCommand();
-    expectPrefixedOtlpRequests();
   });
 });

@@ -9,10 +9,6 @@ import { program as COPILOT_PROGRAM } from "../../../src/copilot/cli/index.js";
 import { program as CODEX_PROGRAM } from "../../../src/codex-cli/cli/index.js";
 import { ENV_VARS as CLAUDE_ENV_VARS } from "../../../src/claude-code/constants.js";
 import { ENV_VARS as GEMINI_ENV_VARS } from "../../../src/gemini-cli/constants.js";
-import {
-  ENV_KEYS as CURSOR_ENV_KEYS,
-  LEGACY_CURSOR_API_KEY,
-} from "../../../src/cursor/constants.js";
 import { ENV_KEYS as COPILOT_ENV_KEYS } from "../../../src/copilot/constants.js";
 import { CODEX_ENV_KEYS } from "../../../src/codex-cli/constants.js";
 import { CONFIG_FILE_MODE } from "../../../src/_core/constants.js";
@@ -25,7 +21,6 @@ const RETIRED_VARIABLES = ["REVENIUM_EMAIL", "REVENIUM_COST_MULTIPLIER"];
 const KEY_CONSTANTS: Record<string, string>[] = [
   CLAUDE_ENV_VARS,
   GEMINI_ENV_VARS,
-  CURSOR_ENV_KEYS,
   COPILOT_ENV_KEYS,
   CODEX_ENV_KEYS,
 ];
@@ -41,13 +36,9 @@ const CONSTANT_NAMES_BY_VALUE = KEY_CONSTANTS.reduce((names, keys) => {
 
 const ENV_READING_HELPERS = ["parsePositiveInt", "parseNonNegativeInt", "parsePositiveFloat"];
 
-const FILE_ONLY_KEYS = [
-  "REVENIUM_CURSOR_API_KEY",
-  "CURSOR_SUBSCRIPTION_TIER",
-  "REVENIUM_SYNC_INTERVAL_MS",
-];
+const FILE_ONLY_KEYS = ["REVENIUM_SYNC_INTERVAL_MS"];
 
-const LEGACY_CURSOR_KEY_MENTION = new RegExp(`(?<![A-Z_])${LEGACY_CURSOR_API_KEY}`);
+const RETIRED_BINS = ["revenium-cursor"];
 
 function readRepoFile(relativePath: string): string {
   return readFileSync(join(REPO_ROOT, relativePath), "utf-8");
@@ -56,6 +47,8 @@ function readRepoFile(relativePath: string): string {
 const SHIPPED_BINS = Object.keys(
   (JSON.parse(readRepoFile("package.json")) as { bin: Record<string, string> }).bin,
 ).sort();
+
+const SUPPORTED_BINS = SHIPPED_BINS.filter((bin) => !RETIRED_BINS.includes(bin));
 
 function readSourceTree(dir: string): string {
   return readdirSync(dir, { withFileTypes: true })
@@ -180,8 +173,16 @@ function isReadFromProcessEnv(variable: string): boolean {
 
 describe("Getting Started sends the customer to each tool's setup", () => {
   const section = extractSection(README, "### Configuration");
-  it.each(SHIPPED_BINS)("names `%s setup`", (bin) => {
+  it.each(SUPPORTED_BINS)("names `%s setup`", (bin) => {
     expect(section).toContain(`${bin} setup`);
+  });
+
+  it.each(RETIRED_BINS)("a retired bin %s is named only in the Command Reference", (bin) => {
+    const commandReference = extractSection(README, "## Command Reference", /\n## /);
+    const outsideCommandReference = README.replace(commandReference, "");
+
+    expect(outsideCommandReference).not.toContain(bin);
+    expect(commandReference).toMatch(new RegExp(`\`${bin}\`[^\n]*retired`, "i"));
   });
 
   it("does not tell the customer to create a project .env", () => {
@@ -197,8 +198,8 @@ describe("README configuration keys mirror the key constants", () => {
   const documented = extractTableVariables(extractSection(README, "### Configuration File Keys"));
 
   it("documents at least the shared Revenium keys", () => {
-    expect(documented).toContain(CURSOR_ENV_KEYS.REVENIUM_API_KEY);
-    expect(documented).toContain(CURSOR_ENV_KEYS.SUBSCRIBER_EMAIL);
+    expect(documented).toContain(COPILOT_ENV_KEYS.REVENIUM_API_KEY);
+    expect(documented).toContain(COPILOT_ENV_KEYS.SUBSCRIBER_EMAIL);
   });
 
   it.each(documented)("%s is defined by a tool's key constant", (variable) => {
@@ -239,12 +240,6 @@ describe("README promises owner-only permissions for every credential file", () 
       );
     },
   );
-});
-
-describe("the retired Cursor admin key name is gone from the documentation", () => {
-  it.each(["README.md", "TESTING.md"])("%s names only the Revenium-prefixed key", (file) => {
-    expect(readRepoFile(file)).not.toMatch(LEGACY_CURSOR_KEY_MENTION);
-  });
 });
 
 describe("retired variables are gone from the documentation", () => {

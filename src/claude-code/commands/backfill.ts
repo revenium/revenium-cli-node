@@ -71,6 +71,9 @@ interface JsonlEntry {
   sessionId?: string;
   cwd?: string;
   timestamp?: string;
+  isSidechain?: unknown;
+  agentId?: unknown;
+  entrypoint?: unknown;
   message?: {
     id?: string;
     model?: string;
@@ -101,6 +104,8 @@ export interface ParsedRecord {
   skillName?: string;
   skillTrigger?: string;
   toolNames?: string[];
+  querySource?: string;
+  entrypoint?: string;
 }
 
 interface StreamResult {
@@ -222,6 +227,9 @@ async function findJsonlFiles(
 
 const REVENIUM_STORED_LABEL_MAX_LENGTH = 16;
 const SKILL_TRIGGER_BY_CALLER_TYPE = new Map<string, string>([["direct", "claude-proactive"]]);
+const SIDE_CALL_AGENT_ID = /^a(compact|prompt_suggestion|side_question)-[0-9a-f]+$/;
+const MAIN_THREAD_QUERY_SOURCE = "repl_main_thread";
+const HELPER_AGENT_QUERY_SOURCE = "agent:custom";
 
 function readNonNegativeInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
@@ -259,6 +267,19 @@ function normalizeStorableLabel(value: unknown): string | undefined {
 function resolveSkillTrigger(block: ToolUseBlock): string | undefined {
   const callerType = block.caller?.type;
   return callerType ? SKILL_TRIGGER_BY_CALLER_TYPE.get(callerType) : undefined;
+}
+
+function resolveQuerySource(entry: JsonlEntry): string | undefined {
+  const sideCall =
+    typeof entry.agentId === "string" ? SIDE_CALL_AGENT_ID.exec(entry.agentId) : null;
+  if (sideCall) return sideCall[1];
+  if (entry.isSidechain === true) return HELPER_AGENT_QUERY_SOURCE;
+  if (entry.isSidechain === false) return MAIN_THREAD_QUERY_SOURCE;
+  return undefined;
+}
+
+function readEntrypoint(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
 }
 
 export function parseJsonlLine(line: string, sinceDate: Date | null): StreamResult {
@@ -333,6 +354,8 @@ export function parseJsonlLine(line: string, sinceDate: Date | null): StreamResu
       skillName,
       skillTrigger,
       toolNames: toolNames.length > 0 ? toolNames : undefined,
+      querySource: resolveQuerySource(entry),
+      entrypoint: readEntrypoint(entry.entrypoint),
     },
   };
 }
@@ -453,6 +476,12 @@ export function createOtlpPayload(
           key: "tool_count",
           value: { stringValue: String(record.toolNames.length) },
         });
+      }
+      if (record.querySource) {
+        attributes.push({ key: "query_source", value: { stringValue: record.querySource } });
+      }
+      if (record.entrypoint) {
+        attributes.push({ key: "app.entrypoint", value: { stringValue: record.entrypoint } });
       }
 
       return { timeUnixNano, body: { stringValue: "claude_code.api_request" }, attributes };

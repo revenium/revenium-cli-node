@@ -274,3 +274,103 @@ describe("skill origin of an imported session", () => {
     expect(attrs?.some((a) => a.key === "invocation_trigger")).toBe(false);
   });
 });
+
+describe("call label of an imported line", () => {
+  const usage = { input_tokens: 10, output_tokens: 5 };
+
+  function labelsFor(entry: Record<string, unknown>) {
+    const { record } = parseJsonlLine(makeJsonlLine(usage, entry), null);
+    expect(record).toBeDefined();
+    const attrs = createOtlpPayload([record!], {}).resourceLogs[0].scopeLogs[0].logRecords[0]
+      .attributes;
+    return {
+      querySource: attrs.find((a) => a.key === "query_source")?.value.stringValue,
+      entrypoint: attrs.find((a) => a.key === "app.entrypoint")?.value.stringValue,
+    };
+  }
+
+  it("labels a main-conversation line repl_main_thread and sends its entrypoint", () => {
+    expect(labelsFor({ isSidechain: false, entrypoint: "cli" })).toEqual({
+      querySource: "repl_main_thread",
+      entrypoint: "cli",
+    });
+  });
+
+  it("labels a helper-agent line agent:custom", () => {
+    expect(labelsFor({ isSidechain: true, agentId: "a1b2c3d4e5f60718" }).querySource).toBe(
+      "agent:custom",
+    );
+  });
+
+  it("labels a compaction line compact", () => {
+    expect(labelsFor({ isSidechain: true, agentId: "acompact-0a1b2c3d4e5f6071" }).querySource).toBe(
+      "compact",
+    );
+  });
+
+  it("labels a prompt-suggestion line prompt_suggestion", () => {
+    expect(
+      labelsFor({ isSidechain: true, agentId: "aprompt_suggestion-0a1b2c3d4e5f6071" }).querySource,
+    ).toBe("prompt_suggestion");
+  });
+
+  it("labels a side-question line side_question", () => {
+    expect(
+      labelsFor({ isSidechain: true, agentId: "aside_question-0a1b2c3d4e5f6071" }).querySource,
+    ).toBe("side_question");
+  });
+
+  it("labels a user-named helper agent agent:custom", () => {
+    expect(
+      labelsFor({ isSidechain: true, agentId: "ared-team-0a1b2c3d4e5f6071" }).querySource,
+    ).toBe("agent:custom");
+  });
+
+  it("guard: a helper agent whose name starts with compact is not a compaction", () => {
+    expect(
+      labelsFor({ isSidechain: true, agentId: "acompact-reviewer-0a1b2c3d4e5f6071" }).querySource,
+    ).toBe("agent:custom");
+  });
+
+  it("keeps a headless main-conversation line repl_main_thread and sends sdk-cli", () => {
+    expect(labelsFor({ isSidechain: false, entrypoint: "sdk-cli" })).toEqual({
+      querySource: "repl_main_thread",
+      entrypoint: "sdk-cli",
+    });
+  });
+
+  it("guard: a line without isSidechain gets no label but still sends its entrypoint", () => {
+    expect(labelsFor({ entrypoint: "cli" })).toEqual({
+      querySource: undefined,
+      entrypoint: "cli",
+    });
+  });
+
+  it("guard: a line with a non-boolean isSidechain gets no label", () => {
+    expect(labelsFor({ isSidechain: "true" }).querySource).toBeUndefined();
+  });
+
+  it("a side-call agentId wins whether isSidechain is false or missing", () => {
+    const agentId = "acompact-0a1b2c3d4e5f6071";
+    expect(labelsFor({ isSidechain: false, agentId }).querySource).toBe("compact");
+    expect(labelsFor({ agentId }).querySource).toBe("compact");
+  });
+
+  it("guard: a line without an entrypoint sends no app.entrypoint", () => {
+    expect(
+      labelsFor({ isSidechain: true, agentId: "acompact-0a1b2c3d4e5f6071" }).entrypoint,
+    ).toBeUndefined();
+  });
+
+  it("guard: an entrypoint is sent as written, with no lowercasing or length cap", () => {
+    expect(labelsFor({ isSidechain: false, entrypoint: "Claude-In-Slack-Extra" }).entrypoint).toBe(
+      "Claude-In-Slack-Extra",
+    );
+  });
+
+  it("guard: an empty or non-string entrypoint is not sent", () => {
+    expect(labelsFor({ isSidechain: false, entrypoint: "" }).entrypoint).toBeUndefined();
+    expect(labelsFor({ isSidechain: false, entrypoint: 7 }).entrypoint).toBeUndefined();
+    expect(labelsFor({ isSidechain: false, entrypoint: "  " }).entrypoint).toBeUndefined();
+  });
+});

@@ -14,7 +14,6 @@ on:
           - all
           - claude-code
           - gemini-cli
-          - cursor
       node-version:
         description: Node.js version
         required: false

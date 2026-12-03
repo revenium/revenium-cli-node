@@ -1,7 +1,7 @@
 {
   "name": "@revenium/cli",
-  "version": "2.1.0",
-  "description": "Unified Revenium CLI tools for Claude Code, Gemini CLI, Cursor, GitHub Copilot, and Codex metering setup",
+  "version": "2.2.0",
+  "description": "Unified Revenium CLI tools for Claude Code, Gemini CLI, GitHub Copilot, and Codex metering setup",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
@@ -18,7 +18,6 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:core": "vitest run tests/unit/_core",
-    "test:cursor": "vitest run tests/unit/cursor",
     "test:copilot": "vitest run tests/unit/copilot",
     "test:e2e": "vitest run tests/integration/e2e.test.ts",
     "test:integration": "vitest run tests/integration",
@@ -35,7 +34,6 @@
     "cli",
     "claude-code",
     "gemini",
-    "cursor",
     "copilot",
     "github-copilot",
     "metering",

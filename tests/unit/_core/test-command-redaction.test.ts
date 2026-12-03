@@ -5,10 +5,6 @@ const mocks = vi.hoisted(() => ({
   sendOtlpLogs: vi.fn(),
   claudeConfigExists: vi.fn(() => true),
   claudeLoadConfig: vi.fn(),
-  cursorConfigExists: vi.fn(() => true),
-  cursorLoadConfig: vi.fn(),
-  cursorGetConfigPath: vi.fn(() => "/tmp/cursor/revenium.env"),
-  cursorFindUnknownConfigKeys: vi.fn(async () => []),
   geminiConfigExists: vi.fn(() => true),
   geminiLoadConfig: vi.fn(),
 }));
@@ -22,21 +18,12 @@ vi.mock("../../../src/claude-code/config/loader.js", () => ({
   loadConfig: mocks.claudeLoadConfig,
 }));
 
-vi.mock("../../../src/cursor/config/loader.js", () => ({
-  configExists: mocks.cursorConfigExists,
-  loadConfig: mocks.cursorLoadConfig,
-  getConfigPath: mocks.cursorGetConfigPath,
-  getFishConfigPath: () => "/tmp/cursor/revenium.fish",
-  findUnknownConfigKeys: mocks.cursorFindUnknownConfigKeys,
-}));
-
 vi.mock("../../../src/gemini-cli/config/loader.js", () => ({
   configExists: mocks.geminiConfigExists,
   loadConfig: mocks.geminiLoadConfig,
 }));
 
 import { testCommand as claudeTestCommand } from "../../../src/claude-code/commands/test.js";
-import { testCommand as cursorTestCommand } from "../../../src/cursor/commands/test.js";
 import { testCommand as geminiTestCommand } from "../../../src/gemini-cli/commands/test.js";
 
 const OWN_KEY = "hak_ownkey_0123456789";
@@ -58,16 +45,10 @@ beforeEach(() => {
     created: "2026-10-10T00:00:00Z",
   });
   mocks.claudeConfigExists.mockReturnValue(true);
-  mocks.cursorConfigExists.mockReturnValue(true);
   mocks.geminiConfigExists.mockReturnValue(true);
   mocks.claudeLoadConfig.mockResolvedValue({
     apiKey: OWN_KEY,
     endpoint: "https://api.revenium.ai",
-    email: "user@example.com",
-  });
-  mocks.cursorLoadConfig.mockResolvedValue({
-    reveniumApiKey: OWN_KEY,
-    reveniumEndpoint: "https://api.revenium.ai",
     email: "user@example.com",
   });
   mocks.geminiLoadConfig.mockResolvedValue({
@@ -95,7 +76,6 @@ afterEach(() => {
 describe("test --verbose never exposes a Revenium API key", () => {
   const bins: Array<{ name: string; run: () => Promise<void> }> = [
     { name: "revenium-metering", run: () => claudeTestCommand({ verbose: true }) },
-    { name: "revenium-cursor", run: () => cursorTestCommand({ verbose: true }) },
     { name: "revenium-gemini", run: () => geminiTestCommand({ verbose: true }) },
   ];
 

@@ -1,11 +1,6 @@
 import chalk from "chalk";
 import ora from "ora";
-import {
-  loadConfig,
-  configExists,
-  getConfigPath,
-  isCursorProvidedConfig,
-} from "../config/loader.js";
+import { loadConfig, configExists, getConfigPath } from "../config/loader.js";
 import {
   applyTelemetryEnv,
   readTelemetryEnvSources,
@@ -88,19 +83,6 @@ function reportSkillNames(report: TelemetryEnvReport, resolved: LogToolDetailsRe
   }
 }
 
-function reportCursorProvidedConfig(): void {
-  console.log("\n" + chalk.bold("Claude Code settings:"));
-  console.log(chalk.dim("  This configuration was written by the Cursor setup."));
-  console.log(chalk.dim("  Claude Code telemetry settings were not checked."));
-}
-
-function reportCursorRepairRefusal(): void {
-  console.log(
-    chalk.yellow("  Nothing to repair: this configuration was written by the Cursor setup."),
-  );
-  console.log(chalk.dim("  Run `revenium-metering setup` to also meter Claude Code."));
-}
-
 function reportManagedOverrides(managed: TelemetryEnvReport): void {
   const overridden = Object.keys(managed.env);
   if (overridden.length === 0) return;
@@ -147,29 +129,19 @@ export async function statusCommand(options: StatusOptions = {}): Promise<void> 
     console.log(`  Product:    ${productValue}`);
   }
 
-  const cursorProvided = isCursorProvidedConfig();
-
   if (options.fix) {
     console.log("\n" + chalk.bold("Repair:"));
-    if (cursorProvided) {
-      reportCursorRepairRefusal();
-    } else {
-      await applyTelemetryFix(config);
-    }
+    await applyTelemetryFix(config);
   }
 
-  if (cursorProvided) {
-    reportCursorProvidedConfig();
-  } else {
-    const { managed, effective } = await readTelemetryEnvSources();
+  const { managed, effective } = await readTelemetryEnvSources();
 
-    console.log("\n" + chalk.bold("Claude Code settings:"));
-    reportTelemetry(effective);
-    reportManagedOverrides(managed);
+  console.log("\n" + chalk.bold("Claude Code settings:"));
+  reportTelemetry(effective);
+  reportManagedOverrides(managed);
 
-    console.log("\n" + chalk.bold("Skill attribution:"));
-    reportSkillNames(effective, await resolveLogToolDetails(config));
-  }
+  console.log("\n" + chalk.bold("Skill attribution:"));
+  reportSkillNames(effective, await resolveLogToolDetails(config));
 
   console.log("\n" + chalk.bold("Endpoint Health:"));
   const spinner = ora("  Testing connectivity...").start();

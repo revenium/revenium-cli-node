@@ -14,11 +14,7 @@ vi.mock("node:os", () => ({
 
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import {
-  loadConfig,
-  getConfigPath,
-  isCursorProvidedConfig,
-} from "../../../src/claude-code/config/loader.js";
+import { loadConfig, getConfigPath } from "../../../src/claude-code/config/loader.js";
 import type { ClaudeCodeConfig } from "../../../src/claude-code/config/loader.js";
 import { generateEnvContent } from "../../../src/claude-code/config/writer.js";
 import { buildClaudeCodeEnv } from "../../../src/claude-code/config/env.js";
@@ -256,25 +252,10 @@ describe("loadConfig — every key the writer emits survives a round-trip", () =
   });
 });
 
-describe("getConfigPath — Claude Code file wins over the Cursor file", () => {
-  it("returns the Claude Code file when both exist", () => {
-    mockExistsSync.mockReturnValue(true);
-
-    expect(getConfigPath()).toBe("/home/testuser/.claude/revenium.env");
-    expect(isCursorProvidedConfig()).toBe(false);
-  });
-
-  it("falls back to the Cursor file when only it exists", () => {
+describe("getConfigPath", () => {
+  it("returns the Claude Code file whether or not it exists", () => {
     mockExistsSync.mockImplementation((path) => String(path).includes(".cursor"));
 
-    expect(getConfigPath()).toBe("/home/testuser/.cursor/revenium/revenium.env");
-    expect(isCursorProvidedConfig()).toBe(true);
-  });
-
-  it("reports the Claude Code file as the source when neither exists", () => {
-    mockExistsSync.mockReturnValue(false);
-
     expect(getConfigPath()).toBe("/home/testuser/.claude/revenium.env");
-    expect(isCursorProvidedConfig()).toBe(false);
   });
 });

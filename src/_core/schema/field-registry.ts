@@ -1,6 +1,6 @@
 export type OtlpFieldType = "stringValue" | "intValue" | "doubleValue" | "boolValue";
 
-export type Platform = "claude-code" | "cursor" | "gemini" | "copilot";
+export type Platform = "claude-code" | "gemini" | "copilot";
 
 export interface FieldDefinition {
   key: string;
@@ -15,35 +15,35 @@ export const LOG_FIELDS: FieldDefinition[] = [
     key: "model",
     type: "stringValue",
     scope: "log",
-    platforms: ["claude-code", "cursor", "gemini", "copilot"],
+    platforms: ["claude-code", "gemini", "copilot"],
     required: true,
   },
   {
     key: "input_tokens",
     type: "stringValue",
     scope: "log",
-    platforms: ["claude-code", "cursor", "gemini", "copilot"],
+    platforms: ["claude-code", "gemini", "copilot"],
     required: true,
   },
   {
     key: "output_tokens",
     type: "stringValue",
     scope: "log",
-    platforms: ["claude-code", "cursor", "gemini", "copilot"],
+    platforms: ["claude-code", "gemini", "copilot"],
     required: true,
   },
   {
     key: "cache_read_tokens",
     type: "stringValue",
     scope: "log",
-    platforms: ["claude-code", "cursor", "gemini", "copilot"],
+    platforms: ["claude-code", "gemini", "copilot"],
     required: true,
   },
   {
     key: "cache_creation_tokens",
     type: "stringValue",
     scope: "log",
-    platforms: ["claude-code", "cursor", "gemini", "copilot"],
+    platforms: ["claude-code", "gemini", "copilot"],
     required: true,
   },
   {
@@ -141,7 +141,7 @@ export const LOG_FIELDS: FieldDefinition[] = [
     key: "cost_usd",
     type: "stringValue",
     scope: "log",
-    platforms: ["claude-code", "cursor", "gemini"],
+    platforms: ["claude-code", "gemini"],
     required: false,
   },
   {
@@ -162,14 +162,28 @@ export const LOG_FIELDS: FieldDefinition[] = [
     key: "transaction_id",
     type: "stringValue",
     scope: "log",
-    platforms: ["claude-code", "copilot", "cursor"],
+    platforms: ["claude-code", "copilot"],
+    required: false,
+  },
+  {
+    key: "query_source",
+    type: "stringValue",
+    scope: "log",
+    platforms: ["claude-code"],
+    required: false,
+  },
+  {
+    key: "app.entrypoint",
+    type: "stringValue",
+    scope: "log",
+    platforms: ["claude-code"],
     required: false,
   },
   {
     key: "user.email",
     type: "stringValue",
     scope: "log",
-    platforms: ["claude-code", "cursor"],
+    platforms: ["claude-code"],
     required: false,
   },
   {
@@ -179,20 +193,6 @@ export const LOG_FIELDS: FieldDefinition[] = [
     platforms: ["copilot"],
     required: false,
   },
-  {
-    key: "billing.kind",
-    type: "stringValue",
-    scope: "log",
-    platforms: ["cursor"],
-    required: false,
-  },
-  {
-    key: "billing.chargeable",
-    type: "stringValue",
-    scope: "log",
-    platforms: ["cursor"],
-    required: false,
-  },
 ];
 
 export const RESOURCE_FIELDS: FieldDefinition[] = [
@@ -200,21 +200,21 @@ export const RESOURCE_FIELDS: FieldDefinition[] = [
     key: "service.name",
     type: "stringValue",
     scope: "resource",
-    platforms: ["claude-code", "cursor", "gemini", "copilot"],
+    platforms: ["claude-code", "gemini", "copilot"],
     required: true,
   },
   {
     key: "organization.name",
     type: "stringValue",
     scope: "resource",
-    platforms: ["claude-code", "cursor", "gemini", "copilot"],
+    platforms: ["claude-code", "gemini", "copilot"],
     required: false,
   },
   {
     key: "product.name",
     type: "stringValue",
     scope: "resource",
-    platforms: ["claude-code", "cursor", "gemini", "copilot"],
+    platforms: ["claude-code", "gemini", "copilot"],
     required: false,
   },
   {
@@ -229,13 +229,6 @@ export const RESOURCE_FIELDS: FieldDefinition[] = [
     type: "stringValue",
     scope: "resource",
     platforms: ["claude-code"],
-    required: false,
-  },
-  {
-    key: "user.email",
-    type: "stringValue",
-    scope: "resource",
-    platforms: ["cursor"],
     required: false,
   },
 ];
@@ -259,21 +252,18 @@ export function getRequiredFieldsForPlatform(
 
 export const SERVICE_NAMES: Record<Platform, string> = {
   "claude-code": "claude-code",
-  cursor: "cursor-ide",
   gemini: "gemini-cli",
   copilot: "github-copilot-cli",
 };
 
 export const SCOPE_NAMES: Record<Platform, string> = {
   "claude-code": "claude-code",
-  cursor: "cursor_admin_api",
   gemini: "gemini_cli",
   copilot: "github_copilot.log_only",
 };
 
 export const LOG_BODY_VALUES: Record<Platform, string> = {
   "claude-code": "claude_code.api_request",
-  cursor: "cursor_ide.api_response",
   gemini: "gemini_cli.api_response",
   copilot: "chat",
 };

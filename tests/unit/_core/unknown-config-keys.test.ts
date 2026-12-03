@@ -1,19 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import type { CursorConfig } from "../../../src/cursor/types.js";
-import type { CopilotConfig } from "../../../src/copilot/types.js";
-import type { SyncState } from "../../../src/cursor/types.js";
+import type { CopilotConfig, SyncState } from "../../../src/copilot/types.js";
 
-const CURSOR_CONFIG_PATH = "/tmp/.cursor/revenium/revenium.env";
-const CURSOR_FISH_CONFIG_PATH = "/tmp/.cursor/revenium/revenium.fish";
 const COPILOT_CONFIG_PATH = "/tmp/.github-copilot/revenium/revenium.env";
-
-const CURSOR_CONFIG: CursorConfig = {
-  cursorApiKey: "key_cursoradmin123",
-  reveniumApiKey: "hak_tenant_abc123xyz",
-  reveniumEndpoint: "https://api.revenium.ai",
-  organizationName: "Acme",
-  syncIntervalMs: 300000,
-};
 
 const COPILOT_CONFIG: CopilotConfig = {
   reveniumApiKey: "hak_tenant_abc123xyz",
@@ -32,25 +20,14 @@ const EMPTY_STATE: SyncState = {
 const mocks = vi.hoisted(() => ({
   sendOtlpLogs: vi.fn(),
   sendOtlpTraces: vi.fn(),
-  cursorFindUnknownConfigKeys: vi.fn(),
   copilotFindUnknownConfigKeys: vi.fn(),
-  cursorLoadConfig: vi.fn(),
   copilotLoadConfig: vi.fn(),
-  cursorTestConnectivity: vi.fn(),
   copilotCheckAccess: vi.fn(),
 }));
 
 vi.mock("../../../src/_core/api/otlp-client.js", () => ({
   sendOtlpLogs: mocks.sendOtlpLogs,
   sendOtlpTraces: mocks.sendOtlpTraces,
-}));
-
-vi.mock("../../../src/cursor/config/loader.js", () => ({
-  configExists: () => true,
-  getConfigPath: () => CURSOR_CONFIG_PATH,
-  getFishConfigPath: () => CURSOR_FISH_CONFIG_PATH,
-  loadConfig: mocks.cursorLoadConfig,
-  findUnknownConfigKeys: mocks.cursorFindUnknownConfigKeys,
 }));
 
 vi.mock("../../../src/copilot/config/loader.js", () => ({
@@ -60,24 +37,14 @@ vi.mock("../../../src/copilot/config/loader.js", () => ({
   findUnknownConfigKeys: mocks.copilotFindUnknownConfigKeys,
 }));
 
-vi.mock("../../../src/cursor/core/cursor-client.js", () => ({
-  testConnectivity: mocks.cursorTestConnectivity,
-}));
-
 vi.mock("../../../src/copilot/core/github-client.js", () => ({
   checkCopilotAccess: mocks.copilotCheckAccess,
-}));
-
-vi.mock("../../../src/cursor/core/sync/state-manager.js", () => ({
-  loadState: async () => EMPTY_STATE,
 }));
 
 vi.mock("../../../src/copilot/core/sync/state-manager.js", () => ({
   loadState: async () => EMPTY_STATE,
 }));
 
-import { statusCommand as cursorStatusCommand } from "../../../src/cursor/commands/status.js";
-import { testCommand as cursorTestCommand } from "../../../src/cursor/commands/test.js";
 import { statusCommand as copilotStatusCommand } from "../../../src/copilot/commands/status.js";
 import { testCommand as copilotTestCommand } from "../../../src/copilot/commands/test.js";
 
@@ -86,24 +53,10 @@ let output = "";
 const commands: Array<{
   name: string;
   configPath: string;
-  unknownKeys: typeof mocks.cursorFindUnknownConfigKeys;
-  loadConfig: typeof mocks.cursorLoadConfig;
+  unknownKeys: typeof mocks.copilotFindUnknownConfigKeys;
+  loadConfig: typeof mocks.copilotLoadConfig;
   run: () => Promise<void>;
 }> = [
-  {
-    name: "revenium-cursor status",
-    configPath: CURSOR_CONFIG_PATH,
-    unknownKeys: mocks.cursorFindUnknownConfigKeys,
-    loadConfig: mocks.cursorLoadConfig,
-    run: cursorStatusCommand,
-  },
-  {
-    name: "revenium-cursor test",
-    configPath: CURSOR_CONFIG_PATH,
-    unknownKeys: mocks.cursorFindUnknownConfigKeys,
-    loadConfig: mocks.cursorLoadConfig,
-    run: cursorTestCommand,
-  },
   {
     name: "revenium-copilot status",
     configPath: COPILOT_CONFIG_PATH,
@@ -135,11 +88,8 @@ beforeEach(() => {
     processedEvents: 1,
     created: "2026-10-10T00:00:00Z",
   });
-  mocks.cursorTestConnectivity.mockResolvedValue(true);
   mocks.copilotCheckAccess.mockResolvedValue("connected");
-  mocks.cursorFindUnknownConfigKeys.mockResolvedValue([]);
   mocks.copilotFindUnknownConfigKeys.mockResolvedValue([]);
-  mocks.cursorLoadConfig.mockResolvedValue(CURSOR_CONFIG);
   mocks.copilotLoadConfig.mockResolvedValue(COPILOT_CONFIG);
   vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
     output += args.join(" ") + "\n";

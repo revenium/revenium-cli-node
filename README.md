@@ -6,15 +6,15 @@
 [![Website](https://img.shields.io/badge/website-revenium.ai-blue)](https://www.revenium.ai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Unified CLI tools for Claude Code, Gemini CLI, Cursor IDE, GitHub Copilot, and Codex metering**
+**Unified CLI tools for Claude Code, Gemini CLI, GitHub Copilot, and Codex metering**
 
-A professional-grade set of CLI tools that configure automatic AI usage tracking for Claude Code, Gemini CLI, Cursor IDE, GitHub Copilot, and OpenAI Codex CLI. Features interactive setup wizards, OTLP telemetry, credentials scoped to the assistant process instead of the shell, Cursor/Copilot sync engines with SHA-256 deduplication, and historical backfill with batch processing.
+A professional-grade set of CLI tools that configure automatic AI usage tracking for Claude Code, Gemini CLI, GitHub Copilot, and OpenAI Codex CLI. Features interactive setup wizards, OTLP telemetry, credentials scoped to the assistant process instead of the shell, a Copilot sync engine with deduplication, and historical backfill with batch processing.
 
 ## Where this CLI fits
 
 **An organization-wide Claude Code rollout does not need this CLI.** Claude Code reads centrally-managed configuration: an administrator defines the telemetry settings once in the Claude admin console, or delivers them through MDM, and every authenticated user picks them up on next startup with nothing installed on their machine. That is the recommended path for customer rollouts. See [Setup Claude Code](https://docs.revenium.io/track-and-control-costs/analyze-ai-tooling-spend/setup-claude-code) in the Revenium documentation.
 
-**Cursor and GitHub Copilot are dashboard integrations.** Both are organization-wide provider connections: add the credential once under Connections > Providers in the Revenium dashboard and Revenium syncs on its own.
+**GitHub Copilot is a dashboard integration.** It is an organization-wide provider connection: add the credential once under Connections > Providers in the Revenium dashboard and Revenium syncs on its own.
 
 This CLI covers what those paths do not:
 
@@ -25,11 +25,10 @@ Claude Code telemetry carries `revenium.middleware.source`, so its deployment ro
 
 ## Features
 
-- **Five CLIs Unified** - Claude Code, Gemini CLI, Cursor IDE, GitHub Copilot, and Codex metering in one package
+- **Four CLIs Unified** - Claude Code, Gemini CLI, GitHub Copilot, and Codex metering in one package
 - **Interactive Setup Wizard** - Guided configuration that scopes credentials to the assistant that needs them
 - **OTLP Telemetry** - Standard OpenTelemetry log format with retry logic and exponential backoff
 - **Historical Backfill** - Import past usage data with batch processing, dry-run mode, and date filtering
-- **Cursor Sync Engine** - Continuous sync with SHA-256 deduplication, state persistence, and process locking (deprecated, will be removed in `3.0.0`)
 - **Shell Management** - Auto-detection (bash/zsh/fish) and profile modification with timestamped backups, used to install the Gemini CLI wrapper
 - **Security** - PII masking, restricted file permissions (0o600), safe shell escaping
 - **Programmatic API** - Validation, OTLP client, health checks, masking, and shell detection
@@ -68,19 +67,6 @@ Claude Code telemetry carries `revenium.middleware.source`, so its deployment ro
 |   |-- config/              ~/.gemini/revenium.env loader/writer + env builder
 |   |-- shell/               gemini wrapper function installed in the shell profile
 |   +-- constants            Gemini-specific env vars
-|
-|-- cursor/                 Cursor IDE CLI (revenium-cursor)
-|   |-- cli/                 Commander entry point
-|   |-- commands/            setup, status, test, sync, reset, backfill
-|   |-- config/              ~/.cursor/revenium/revenium.env loader/writer
-|   |-- core/
-|   |   |-- cursor-client    Cursor Admin API client (pagination, 30-day chunking)
-|   |   +-- sync/
-|   |       |-- scheduler    Sync cycle orchestration and watch mode
-|   |       |-- state-manager Persistent sync state (JSON)
-|   |       +-- deduplicator SHA-256 hash-based event deduplication
-|   +-- transform/
-|       +-- otlp-mapper      Cursor events -> OTLP log records
 |
 |-- copilot/                GitHub Copilot CLI (revenium-copilot)
 |   |-- cli/                 Commander entry point
@@ -121,7 +107,6 @@ Test endpoint connectivity (OTLP health check with latency)
 Write config to tool-specific location:
   - Claude Code:      ~/.claude/settings.json (env) + ~/.claude/revenium.env
   - Gemini CLI:       ~/.gemini/revenium.env
-  - Cursor IDE:       ~/.cursor/revenium/revenium.env
   - GitHub Copilot:   ~/.github-copilot/revenium/revenium.env
   - Codex CLI:        ~/.codex/config.toml [otel] section
        |
@@ -135,84 +120,12 @@ Scope the credentials to the assistant's own process
   - Creates timestamped backups before modifying any file, keeping the last 5
 ```
 
-### Cursor Sync Flow
-
-```
-revenium-cursor sync [--watch]
-       |
-       v
-Load sync state from ~/.cursor/revenium/state.json
-       |
-       v
-Acquire process lock (prevent concurrent syncs)
-       |
-       v
-Fetch events from Cursor Admin API
-  - Async generator with pagination
-  - 30-day chunking for API limits
-  - Retry with exponential backoff
-       |
-       v
-Deduplicate via SHA-256 hash (delivered records kept per UTC day)
-       |
-       v
-Transform to OTLP log records (token counts, costs, billing)
-       |
-       v
-Send to Revenium endpoint (retry on 5xx, 30s timeout)
-       |
-       v
-Persist updated sync state (atomic write via temp file)
-       |
-       v (--watch mode)
-Wait sync interval (default 5 min) -> repeat
-```
-
-### Copilot Sync Flow
-
-```
-revenium-copilot sync [--watch]
-       |
-       v
-Load sync state from ~/.github-copilot/revenium/state.json
-       |
-       v
-Acquire process lock (prevent concurrent syncs)
-       |
-       v
-Fetch usage data from GitHub Copilot Metrics API
-  - Per-user daily metrics via /copilot/metrics/reports/users-1-day
-  - Two-step: download URLs then NDJSON reports
-  - Enrich with billing cost from /settings/billing/ai_credit/usage
-    matched to usage rows by normalized model name ("Claude Sonnet 4.6" = "claude-sonnet-4.6"),
-    with billing lines that match no usage row imported as organization-level records
-  - Code completion, Copilot CLI and Copilot app use are imported as their own records
-    alongside the per-model chat records
-  - Retry with exponential backoff
-       |
-       v
-Deduplicate via natural key (day + user + language + model + editor + surface)
-       |
-       v
-Transform to OTLP log records (suggestions, acceptances, active users, tokens)
-       |
-       v
-Send to Revenium endpoint (retry on 5xx, 30s timeout)
-       |
-       v
-Persist updated sync state (atomic write via temp file)
-       |
-       v (--watch mode)
-Wait sync interval (default 5 min) -> repeat
-```
-
 ## CLI Tools
 
 | Binary              | Tool           | Commands                                                  |
 | ------------------- | -------------- | --------------------------------------------------------- |
 | `revenium-metering` | Claude Code    | `setup` `status` `test` `backfill`                  |
 | `revenium-gemini`   | Gemini CLI     | `setup` `status` `test` `run`                             |
-| `revenium-cursor`   | Cursor IDE     | `setup` `status` `test` `sync` `reset` `backfill`         |
 | `revenium-copilot`  | GitHub Copilot | `setup` `status` `test` `sync` `reset` `backfill`         |
 | `revenium-codex`    | OpenAI Codex   | `setup` `status` `test` `backfill`                        |
 
@@ -233,7 +146,6 @@ meter and answer the prompts:
 ```bash
 revenium-metering setup   # Claude Code
 revenium-gemini setup     # Gemini CLI
-revenium-cursor setup     # Cursor IDE
 revenium-copilot setup    # GitHub Copilot
 revenium-codex setup      # OpenAI Codex CLI
 ```
@@ -245,7 +157,7 @@ each wizard writes is listed under [Configuration File Locations](#configuration
 and the keys it may contain under [Configuration File Keys](#configuration-file-keys).
 
 Start with the Quick Start of your tool: [Claude Code](#quick-start---claude-code),
-[Gemini CLI](#quick-start---gemini-cli), [Cursor IDE](#quick-start---cursor-ide),
+[Gemini CLI](#quick-start---gemini-cli),
 [GitHub Copilot](#quick-start---github-copilot), [Codex CLI](#quick-start---codex-cli).
 
 ### Quick Start - Claude Code
@@ -293,22 +205,6 @@ call `revenium-gemini run -- <args>` there instead.
 revenium-gemini status
 revenium-gemini test
 ```
-
-### Quick Start - Cursor IDE
-
-```bash
-revenium-cursor setup
-```
-
-Requires both a Cursor Admin API key and a Revenium API key. Tests connectivity to both APIs during setup.
-
-```bash
-revenium-cursor status              # Check config, sync state, connectivity
-revenium-cursor test                # Send test metric
-revenium-cursor backfill --since 28d
-```
-
-`revenium-cursor sync` and `sync --watch` are deprecated and will be removed in `3.0.0`. Ongoing metering comes from the dashboard provider credential. `backfill`, `status`, `test` and `reset` are unaffected.
 
 ### Quick Start - GitHub Copilot
 
@@ -433,6 +329,12 @@ search) and, when the session file records it, the cost Claude Code itself compu
 calls, calls that ran web searches and calls with a recorded cost can import at a higher figure than
 the same sessions imported by an earlier version.
 
+Each imported call also carries its label (`query_source`: main conversation, helper agent,
+compaction, prompt suggestion or side question) and the surface the session was launched from
+(`app.entrypoint`, such as `cli` or `sdk-cli`), so Revenium can tell your own calls from
+helper-agent calls. Calls imported by an earlier CLI version carry no label, and a re-import does
+not add one.
+
 Session files written by older Claude Code versions do not carry these fields and are imported
 exactly as before. A record's `transaction_id` is unchanged by this release, so re-running a backfill
 over sessions already imported by an earlier version sends no new spend — which also means records
@@ -483,82 +385,13 @@ after `--` are forwarded verbatim, and the exit code is propagated. The shell wr
 revenium-gemini run -- --version
 ```
 
-### Cursor IDE (`revenium-cursor`)
+### Cursor IDE (`revenium-cursor`, retired)
+
+Revenium no longer supports Cursor metering. The binary ships only so an old script fails with a clear message instead of configuring something Revenium discards; it will be removed in `3.0.0`.
 
 #### `setup`
 
-Interactive setup wizard requiring both Cursor Admin API and Revenium API keys.
-
-| Option                       | Description                                         |
-| ---------------------------- | --------------------------------------------------- |
-| `--cursor-api-key <key>`     | Cursor admin API key                                |
-| `--api-key <key>`            | Revenium API key                                    |
-| `--email <email>`            | Email for usage attribution                         |
-| `--organization <name>`      | Organization name                                   |
-| `--product <name>`           | Product name                                        |
-| `--endpoint <url>`           | Revenium API endpoint                               |
-| `--subscription-tier <tier>` | Cursor tier: `pro`, `business`, `enterprise`, `api` |
-| `--sync-interval <min>`      | Sync interval in minutes (default: 5)               |
-
-#### `status`
-
-Displays configuration, sync state (last sync time, event count), and connectivity to both Cursor and Revenium APIs.
-
-#### `test`
-
-Sends a test OTLP metric.
-
-| Option      | Description                        |
-| ----------- | ---------------------------------- |
-| `--verbose` | Show full request/response details |
-
-#### `sync` (deprecated)
-
-Syncs Cursor usage events to Revenium. Deprecated and will be removed in `3.0.0`; register the Cursor credential under Connections > Providers in the Revenium dashboard instead.
-
-| Option          | Description                         |
-| --------------- | ----------------------------------- |
-| `--watch`       | Run continuously with periodic sync |
-| `--from <date>` | Sync from date (ISO format)         |
-| `--to <date>`   | Sync to date (ISO format)           |
-
-#### `reset`
-
-Clears sync state for a fresh sync. Displays current state before resetting.
-
-#### `backfill`
-
-Imports historical Cursor usage data.
-
-| Option               | Description                                                           |
-| -------------------- | --------------------------------------------------------------------- |
-| `--since <date>`     | Import since date                                                     |
-| `--to <date>`        | Import until date                                                     |
-| `--dry-run`          | Preview without sending                                               |
-| `--batch-size <n>`   | Records per batch, max 100 (default: 10)                              |
-| `--delay <ms>`       | Minimum delay between Revenium send batches in ms (default: 0)        |
-| `--fetch-delay <ms>` | Minimum delay between Cursor API fetch requests in ms (default: 7500) |
-| `--verbose`          | Show per-record details                                               |
-
-Cursor's Admin API rate-limits `/teams/filtered-usage-events` to **60 requests per
-minute per team**. By default `backfill` paces its fetches to ~8 requests/min (one
-every 7.5s), well under that ceiling, so no flags are needed to avoid the rate
-limiter. Override the pacing with `--fetch-delay <ms>` or the
-`CURSOR_MIN_REQUEST_INTERVAL_MS` environment variable (e.g. `2000` for ~30 req/min
-if you have headroom). `--fetch-delay 0` disables pacing entirely (not recommended).
-
-Each fetch requests Cursor's documented maximum of 1000 usage events per page. Lower it
-with the `CURSOR_PAGE_SIZE` shell environment variable (it is not read from the config
-file): whole numbers above 1000 are clamped to 1000, and anything else — a decimal, a
-thousands separator, exponent notation, zero or a negative — is rejected with a warning
-and the maximum is used. Lower it if requests to Cursor time out on a large team. This is
-the Cursor read page size and is independent of `--batch-size`, which sizes the Revenium
-send batches.
-
-If Cursor returns an empty page while still reporting that more pages exist, that time
-window is read only in part and the run fails: `sync` leaves its watermark where it was and
-retries the window on the next cycle, and `backfill` exits non-zero so the range can be
-re-run. Events already read are still sent.
+`setup`, `status`, `test`, `sync`, `reset` and `backfill` all print the retirement notice to stderr and exit 1. Nothing is prompted, written or sent, and `~/.cursor/revenium/` can be deleted by hand.
 
 ### GitHub Copilot (`revenium-copilot`)
 
@@ -733,15 +566,6 @@ revenium-codex run -- --version
 
 ## Subscription Tiers
 
-### Cursor
-
-| Tier         | Plan                   | Cost Multiplier |
-| ------------ | ---------------------- | --------------- |
-| `pro`        | Pro ($20/mo)           | 0.04            |
-| `business`   | Business ($40/seat/mo) | 0.08            |
-| `enterprise` | Enterprise (custom)    | 0.05            |
-| `api`        | API / Pay-as-you-go    | 1.00            |
-
 ### GitHub Copilot
 
 | Tier         | Plan       | Price          |
@@ -762,7 +586,6 @@ and the lever that stops it:
 | Claude Code     | No                                               | Yes — tool inputs ride along with the tool name   | No — `setup` writes `OTEL_LOG_TOOL_CONTENT=0` | `setup --no-log-tool-details` writes `OTEL_LOG_TOOL_DETAILS=0`; skill names then stay redacted in live telemetry and are withheld from `backfill` |
 | Gemini CLI      | Yes — `gemini_cli.api_request` carries `request_text` | Yes — `gemini_cli.tool_call` carries `function_args` | Yes — `gemini_cli.api_response` carries `response_text` | Partial: `setup` writes `GEMINI_TELEMETRY_LOG_PROMPTS=false`, which drops `user_prompt.prompt` and `gen_ai.input.messages` only; the events above have no switch, so the only full opt-out is turning Gemini telemetry off |
 | Codex CLI       | No — `setup` writes `log_user_prompt = false`    | Yes — `codex.tool_result` carries `arguments`     | Yes — `codex.tool_result` carries `output` | `setup --no-log-tool-details` writes `exporter = "none"`; usage then comes from `backfill`     |
-| Cursor          | No                                               | No                                                | No                                   | N/A — usage is pulled from Cursor's Admin API, nothing is read from your machine               |
 | GitHub Copilot  | No                                               | No                                                | No                                   | N/A — usage is pulled from GitHub's org metrics API, nothing is read from your machine         |
 
 `--no-log-tool-details` means different things on the two CLIs it exists on. On Claude Code it
@@ -778,16 +601,16 @@ imported afterwards by `revenium-codex backfill`, which reads local rollout file
 only. Rollout files record completed calls, so failed and interrupted requests, time-to-first-token
 and reasoning effort are not reproduced by the import.
 
-Cursor and Copilot sync from org-level admin APIs, so an individual developer cannot disable
-reporting from their own machine — whoever holds the admin key controls it.
+Copilot syncs from GitHub's org-level API, so an individual developer cannot disable reporting
+from their own machine — whoever holds the admin token controls it.
 
 ### Configuration File Keys
 
 These keys live inside the configuration file each `setup` writes, not in your shell. `status` and
-`test` warn about any other key found in a Cursor or Copilot file, so a mistyped or retired name is
+`test` warn about any other key found in the Copilot file, so a mistyped or retired name is
 reported instead of silently ignored.
 
-Common to the Cursor and Copilot files:
+In the Copilot file:
 
 | Variable                     | Required | Description                                       |
 | ---------------------------- | -------- | ------------------------------------------------- |
@@ -812,14 +635,6 @@ Claude Code and Gemini CLI carry the same attribution values, but pass the API k
 to the tool through its own telemetry variables (`OTEL_EXPORTER_OTLP_HEADERS` and the tool's OTLP
 endpoint setting) rather than through `REVENIUM_API_KEY` and `REVENIUM_ENDPOINT`. Their `setup`
 writes both for you.
-
-Cursor-specific, in `~/.cursor/revenium/revenium.env`:
-
-| Variable                    | Required     | Description                                               |
-| --------------------------- | ------------ | --------------------------------------------------------- |
-| `REVENIUM_CURSOR_API_KEY`   | Yes (Cursor) | Cursor admin API key                                      |
-| `CURSOR_SUBSCRIPTION_TIER`  | No           | Subscription tier: `pro`, `business`, `enterprise`, `api` |
-| `REVENIUM_SYNC_INTERVAL_MS` | No           | Sync interval in milliseconds (default: 300000)           |
 
 Copilot-specific, in `~/.github-copilot/revenium/revenium.env`:
 
@@ -881,8 +696,6 @@ Privacy: see [What leaves your machine](#what-leaves-your-machine).
 | Claude Code    | `~/.claude/settings.json` (`env` block)   | 0o600 (owner read/write) |
 | Claude Code    | `~/.claude/revenium.env` (CLI data file)  | 0o600 (owner read/write) |
 | Gemini CLI     | `~/.gemini/revenium.env`                  | 0o600 (owner read/write) |
-| Cursor IDE     | `~/.cursor/revenium/revenium.env`         | 0o600 (owner read/write) |
-| Cursor State   | `~/.cursor/revenium/state.json`           | 0o600 (owner read/write) |
 | GitHub Copilot | `~/.github-copilot/revenium/revenium.env` | 0o600 (owner read/write) |
 | Copilot State  | `~/.github-copilot/revenium/state.json`   | 0o600 (owner read/write) |
 | Codex CLI      | `~/.codex/config.toml` (`[otel]` section) | 0o600 (owner read/write) |
@@ -1030,14 +843,6 @@ and a missing required option fails immediately naming the flag you need to pass
 3. Run `revenium-metering status --fix` to re-apply them
 4. A backup is created before any modification (`~/.claude/settings.json.revenium-backup-<timestamp>`)
 
-### Cursor sync not working
-
-1. Verify `REVENIUM_CURSOR_API_KEY` is a valid Cursor Admin API key
-2. Run `revenium-cursor status` to check connectivity to both APIs
-3. Try `revenium-cursor reset` to clear sync state and start fresh
-4. Check for lock file: `~/.cursor/revenium/revenium-cursor.lock`
-5. For ongoing metering, register the Cursor credential under Connections > Providers in the Revenium dashboard rather than running `sync --watch`, which is deprecated
-
 ### Copilot data not appearing
 
 1. Verify the token in Connections > Providers > GitHub Copilot carries the permissions above: fine-grained with **Organization Copilot metrics** and **Administration** (both read-only), or classic with `admin:org` and `manage_billing:copilot`
@@ -1079,7 +884,6 @@ Contact support@revenium.io with:
 ```bash
 npm test                 # Run all tests
 npm run test:core        # Run core module tests
-npm run test:cursor      # Run Cursor-specific tests
 npm run test:integration # Run CLI binary integration tests
 npm run test:coverage    # Run tests with V8 coverage report
 npm run test:watch       # Run tests in watch mode
