@@ -129,6 +129,10 @@ Scope the credentials to the assistant's own process
 | `revenium-copilot`  | GitHub Copilot | `setup` `status` `test` `sync` `reset` `backfill`         |
 | `revenium-codex`    | OpenAI Codex   | `setup` `status` `test` `backfill`                        |
 
+`revenium-metering status`, `revenium-gemini status`, `revenium-copilot status` and
+`revenium-codex status` exit 1 when their connection check to Revenium fails or cannot run, so
+scripts and CI can rely on their exit status.
+
 ## Installation
 
 ```bash

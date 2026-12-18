@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-18
+
+### Changed
+
+- `revenium-metering status`, `revenium-gemini status`, `revenium-copilot status` and
+  `revenium-codex status` exit 1 when the connection check to Revenium fails or cannot run, and
+  exit 0 only when it passes. The printed output is unchanged. A script or CI job that treated an
+  unreachable or rejected endpoint as success now stops there.
+
+### Fixed
+
+- `ticket-gate associate --split ... --title "<title>"` now stores the title on the split's primary
+  ticket, whether the Linear title lookup is on or off; with the lookup on, only the other members
+  are looked up. Before, the title was accepted and silently dropped.
+
 ## [2.2.0] - 2026-12-03
 
 This minor release breaks two behaviours earlier 2.x releases kept: `revenium-cursor backfill`,
@@ -689,6 +704,7 @@ Maintenance release. No functional changes to the CLI.
 - OTLP telemetry format for usage data transmission
 - 106 unit and integration tests
 
+[2.3.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v2.3.0
 [2.2.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v2.2.0
 [2.1.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v2.1.0
 [2.0.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v2.0.0

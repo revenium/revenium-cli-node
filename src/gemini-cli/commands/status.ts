@@ -76,11 +76,13 @@ export async function statusCommand(): Promise<void> {
       spinner.succeed(`  Endpoint healthy (${healthResult.latencyMs}ms)`);
     } else {
       spinner.fail(`  Endpoint unhealthy: ${healthResult.message}`);
+      process.exitCode = 1;
     }
   } catch (error) {
     spinner.fail(
       `  Connection failed: ${error instanceof Error ? error.message : "Unknown error"}`,
     );
+    process.exitCode = 1;
   }
 
   console.log("");

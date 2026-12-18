@@ -90,6 +90,7 @@ export async function statusAction(options: StatusOptions = {}): Promise<void> {
     console.log(
       chalk.yellow("Could not extract endpoint and api_key — skipping connection check."),
     );
+    process.exitCode = 1;
     return;
   }
 
@@ -105,5 +106,6 @@ export async function statusAction(options: StatusOptions = {}): Promise<void> {
   } catch (error) {
     const msg = error instanceof Error ? error.message : "Unknown error";
     console.log(chalk.yellow(`  Connection check failed: ${msg}`));
+    process.exitCode = 1;
   }
 }

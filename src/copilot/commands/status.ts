@@ -129,11 +129,13 @@ export async function statusCommand(): Promise<void> {
       reveniumSpinner.succeed(`  Revenium API healthy (${healthResult.latencyMs}ms)`);
     } else {
       reveniumSpinner.fail(`  Revenium API unhealthy: ${healthResult.message}`);
+      process.exitCode = 1;
     }
   } catch (error) {
     reveniumSpinner.fail(
       `  Revenium API error: ${error instanceof Error ? error.message : "Unknown"}`,
     );
+    process.exitCode = 1;
   }
 
   console.log("");

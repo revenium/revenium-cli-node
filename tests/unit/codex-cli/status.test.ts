@@ -45,6 +45,14 @@ const STRUCT_VARIANT_TOML = [
   "",
 ].join("\n");
 
+beforeEach(() => {
+  process.exitCode = 0;
+});
+
+afterEach(() => {
+  process.exitCode = 0;
+});
+
 describe("isLegacyFlatKeyForm", () => {
   it("returns true for flat dotted-key otel form", () => {
     expect(isLegacyFlatKeyForm('otel.endpoint = "https://api.revenium.ai"')).toBe(true);
@@ -212,10 +220,12 @@ describe("statusAction — deliberate export opt-out", () => {
     );
   });
 
-  it("skips the connection check when no key was persisted anywhere", async () => {
+  it("skips the connection check and exits 1 when no key was persisted anywhere", async () => {
     await statusAction({ configPath: configPath() });
 
     expect(otlpClient.sendOtlpLogs).not.toHaveBeenCalled();
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("skipping connection check"));
+    expect(process.exitCode).toBe(1);
   });
 });
 
@@ -258,5 +268,51 @@ describe("statusAction — wrapper reporting", () => {
     const output = logged.join("\n");
     expect(output).toContain("Codex wrapper is not installed in the shell profile.");
     expect(output).toContain("revenium-codex setup");
+  });
+});
+
+describe("statusAction — connection check exit status", () => {
+  let logged: string[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    logged = [];
+    vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+    vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      logged.push(args.join(" "));
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(loaderModule.readCodexToml).mockResolvedValue(STRUCT_VARIANT_TOML);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("exits 1 when the endpoint cannot be reached", async () => {
+    vi.mocked(otlpClient.sendOtlpLogs).mockRejectedValueOnce(new Error("fetch failed"));
+
+    await statusAction();
+
+    expect(process.exitCode).toBe(1);
+    expect(logged.join("\n")).toContain("Connection check failed: fetch failed");
+  });
+
+  it("exits 1 when the endpoint rejects the key", async () => {
+    vi.mocked(otlpClient.sendOtlpLogs).mockRejectedValueOnce(
+      new Error("OTLP request failed: 403 Forbidden"),
+    );
+
+    await statusAction();
+
+    expect(process.exitCode).toBe(1);
+    expect(logged.join("\n")).toContain("403 Forbidden");
+  });
+
+  it("exits 0 when the endpoint accepts the check", async () => {
+    await statusAction();
+
+    expect(process.exitCode).toBe(0);
+    expect(logged.join("\n")).toContain("Endpoint healthy");
   });
 });
