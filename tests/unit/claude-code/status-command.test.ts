@@ -26,6 +26,7 @@ vi.mock("../../../src/_core/api/health-check.js", () => ({
 import { statusCommand } from "../../../src/claude-code/commands/status.js";
 import { loadConfig } from "../../../src/claude-code/config/loader.js";
 import { maskApiKey } from "../../../src/_core/utils/masking.js";
+import { checkEndpointHealth } from "../../../src/_core/api/health-check.js";
 
 const CONFIG: ClaudeCodeConfig = {
   apiKey: "hak_tenant_abc123xyz",
@@ -40,6 +41,7 @@ let output = "";
 describe("claude-code statusCommand on a Claude Code configuration", () => {
   beforeEach(() => {
     output = "";
+    process.exitCode = 0;
     vi.mocked(loadConfig).mockResolvedValue(CONFIG);
     mocks.applyTelemetryEnv.mockResolvedValue({
       applied: true,
@@ -65,6 +67,7 @@ describe("claude-code statusCommand on a Claude Code configuration", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
+    process.exitCode = 0;
   });
 
   it("still reports telemetry and skill attribution", async () => {
@@ -86,5 +89,45 @@ describe("claude-code statusCommand on a Claude Code configuration", () => {
 
     expect(mocks.applyTelemetryEnv).toHaveBeenCalledWith(CONFIG);
     expect(output).toContain("Re-applied the telemetry settings");
+  });
+
+  it("exits 0 when the endpoint is healthy", async () => {
+    await statusCommand();
+
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("exits 1 when the endpoint is unhealthy", async () => {
+    vi.mocked(checkEndpointHealth).mockResolvedValueOnce({
+      healthy: false,
+      message: "fetch failed",
+      latencyMs: 1,
+    });
+
+    await statusCommand();
+
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("exits 1 when the connection check throws", async () => {
+    vi.mocked(checkEndpointHealth).mockRejectedValueOnce(new Error("fetch failed"));
+
+    await statusCommand();
+
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("exits 1 after repairing the telemetry settings when the endpoint is unhealthy", async () => {
+    vi.mocked(checkEndpointHealth).mockResolvedValueOnce({
+      healthy: false,
+      message: "fetch failed",
+      latencyMs: 1,
+    });
+
+    await statusCommand({ fix: true });
+
+    expect(mocks.applyTelemetryEnv).toHaveBeenCalledWith(CONFIG);
+    expect(output).toContain("Re-applied the telemetry settings");
+    expect(process.exitCode).toBe(1);
   });
 });

@@ -158,8 +158,10 @@ describe.skipIf(!existsSync(codexEntrypoint))("revenium-codex status start-up", 
   let configDir: string;
   let configPath: string;
 
-  function runStatus(proxyEnv: Record<string, string>): Promise<string> {
-    return new Promise((resolveOutput, reject) => {
+  function runStatus(
+    proxyEnv: Record<string, string>,
+  ): Promise<{ output: string; exitCode: number | null }> {
+    return new Promise((resolveRun, reject) => {
       const child = spawn(
         process.execPath,
         [codexEntrypoint, "status", "--config-path", configPath],
@@ -169,7 +171,7 @@ describe.skipIf(!existsSync(codexEntrypoint))("revenium-codex status start-up", 
       child.stdout.on("data", (chunk) => (output += chunk));
       child.stderr.on("data", (chunk) => (output += chunk));
       child.on("error", reject);
-      child.on("close", () => resolveOutput(output));
+      child.on("close", (exitCode) => resolveRun({ output, exitCode }));
     });
   }
 
@@ -191,20 +193,22 @@ describe.skipIf(!existsSync(codexEntrypoint))("revenium-codex status start-up", 
   });
 
   it("reaches the endpoint directly when no proxy is configured", async () => {
-    const output = await runStatus({});
+    const { output, exitCode } = await runStatus({});
 
     expect(output).toContain("Endpoint healthy");
+    expect(exitCode).toBe(0);
     expect(capture.requests).toHaveLength(1);
   });
 
   it("sends the connection check through the proxy and names the refused connection", async () => {
-    const output = await runStatus({
+    const { output, exitCode } = await runStatus({
       HTTP_PROXY: `http://127.0.0.1:${UNBOUND_PROXY_PORT_BELOW_EPHEMERAL_RANGE}`,
     });
 
     expect(output).toContain("Connection check failed");
     expect(output).toContain("ECONNREFUSED");
     expect(output).toContain("HTTPS_PROXY");
+    expect(exitCode).toBe(1);
     expect(capture.requests).toHaveLength(0);
   });
 });

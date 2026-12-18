@@ -32,6 +32,7 @@ vi.mock("../../../src/_core/api/health-check.js", () => ({
 import { statusCommand } from "../../../src/copilot/commands/status.js";
 import { loadConfig } from "../../../src/copilot/config/loader.js";
 import { maskApiKey } from "../../../src/_core/utils/masking.js";
+import { checkEndpointHealth } from "../../../src/_core/api/health-check.js";
 
 const GITHUB_TOKEN = "ghp_0123456789abcdef0123";
 
@@ -48,6 +49,7 @@ let output = "";
 describe("copilot statusCommand connectivity", () => {
   beforeEach(() => {
     output = "";
+    process.exitCode = 0;
     vi.mocked(loadConfig).mockResolvedValue(CONFIG);
     vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
       output += args.join(" ") + "\n";
@@ -61,6 +63,7 @@ describe("copilot statusCommand connectivity", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
+    process.exitCode = 0;
   });
 
   it("never prints the full Revenium key or GitHub token", async () => {
@@ -111,5 +114,37 @@ describe("copilot statusCommand connectivity", () => {
 
     expect(output).toContain("GitHub Copilot API error: GitHub API error: 503 Service Unavailable");
     expect(output).not.toContain("could not be reached with this token");
+  });
+
+  it("exits 0 when GitHub and Revenium both answer", async () => {
+    mocks.checkCopilotAccess.mockResolvedValue({ status: "connected" });
+
+    await statusCommand();
+
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("exits 1 when the Revenium API is unhealthy", async () => {
+    mocks.checkCopilotAccess.mockResolvedValue({ status: "connected" });
+    vi.mocked(checkEndpointHealth).mockResolvedValueOnce({
+      healthy: false,
+      message: "fetch failed",
+      latencyMs: 1,
+    });
+
+    await statusCommand();
+
+    expect(output).toContain("Revenium API unhealthy: fetch failed");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("exits 1 when the Revenium connection check throws", async () => {
+    mocks.checkCopilotAccess.mockResolvedValue({ status: "connected" });
+    vi.mocked(checkEndpointHealth).mockRejectedValueOnce(new Error("fetch failed"));
+
+    await statusCommand();
+
+    expect(output).toContain("Revenium API error: fetch failed");
+    expect(process.exitCode).toBe(1);
   });
 });
