@@ -457,7 +457,7 @@ describe("createOtlpPayload — skill and tool attributes", () => {
     expect(findAttr(attrs, "tool_count")).toBeUndefined();
   });
 
-  describe("tool-details opt-out", () => {
+  describe("skill names withheld", () => {
     const skillName = "acme-internal:merger-due-diligence";
 
     function apiRecords(payload: ReturnType<typeof createOtlpPayload>) {
@@ -472,23 +472,23 @@ describe("createOtlpPayload — skill and tool attributes", () => {
       );
     }
 
-    it("withholds skill.name from api_request when the tool-details opt-out is set", () => {
-      const payload = createOtlpPayload([makeRecord({ skillName })], { logToolDetails: false });
+    it("withholds skill.name from api_request when skill names are withheld", () => {
+      const payload = createOtlpPayload([makeRecord({ skillName })], { skillNamesAllowed: false });
 
       expect(findAttr(apiRecords(payload)[0].attributes, "skill.name")).toBeUndefined();
     });
 
-    it("emits no skill_activated record when the tool-details opt-out is set", () => {
-      const payload = createOtlpPayload([makeRecord({ skillName })], { logToolDetails: false });
+    it("emits no skill_activated record when skill names are withheld", () => {
+      const payload = createOtlpPayload([makeRecord({ skillName })], { skillNamesAllowed: false });
 
       expect(activations(payload)).toHaveLength(0);
     });
 
-    it("sends the usage record with tokens and cost when the opt-out is set", () => {
+    it("sends the usage record with tokens and cost when skill names are withheld", () => {
       const record = makeRecord({ skillName, costUsd: 0.1234 });
-      const payload = createOtlpPayload([record], { logToolDetails: false });
+      const payload = createOtlpPayload([record], { skillNamesAllowed: false });
       const attrs = apiRecords(payload)[0].attributes;
-      const attributed = createOtlpPayload([record], { logToolDetails: true });
+      const attributed = createOtlpPayload([record], { skillNamesAllowed: true });
 
       expect(findAttr(attrs, "input_tokens")?.value.stringValue).toBe("100");
       expect(findAttr(attrs, "output_tokens")?.value.stringValue).toBe("50");
@@ -498,17 +498,17 @@ describe("createOtlpPayload — skill and tool attributes", () => {
       );
     });
 
-    it("leaks no skill name anywhere in the payload when the opt-out is set", () => {
-      const payload = createOtlpPayload([makeRecord({ skillName })], { logToolDetails: false });
+    it("leaks no skill name anywhere in the payload when skill names are withheld", () => {
+      const payload = createOtlpPayload([makeRecord({ skillName })], { skillNamesAllowed: false });
       const serialized = JSON.stringify(payload);
 
       expect(serialized).not.toContain(skillName);
       expect(serialized).not.toContain("skill.name");
     });
 
-    it("keeps skill attribution when the opt-out is absent", () => {
-      for (const logToolDetails of [undefined, true]) {
-        const payload = createOtlpPayload([makeRecord({ skillName })], { logToolDetails });
+    it("keeps skill attribution when skill names are allowed", () => {
+      for (const skillNamesAllowed of [undefined, true]) {
+        const payload = createOtlpPayload([makeRecord({ skillName })], { skillNamesAllowed });
 
         expect(findAttr(apiRecords(payload)[0].attributes, "skill.name")?.value.stringValue).toBe(
           skillName,
@@ -517,8 +517,8 @@ describe("createOtlpPayload — skill and tool attributes", () => {
       }
     });
 
-    it("emits no activation and no event.sequence for a skill-free record under the opt-out", () => {
-      const payload = createOtlpPayload([makeRecord()], { logToolDetails: false });
+    it("emits no activation and no event.sequence for a skill-free record when withheld", () => {
+      const payload = createOtlpPayload([makeRecord()], { skillNamesAllowed: false });
 
       expect(activations(payload)).toHaveLength(0);
       expect(findAttr(apiRecords(payload)[0].attributes, "event.sequence")).toBeUndefined();

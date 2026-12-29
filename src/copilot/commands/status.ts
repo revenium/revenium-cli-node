@@ -31,6 +31,8 @@ async function reportCopilotAccess(token: string, org: string): Promise<void> {
     return;
   }
 
+  process.exitCode = 1;
+
   if (access.status === "organization-unreachable") {
     spinner.fail(`  GitHub organization "${org}" could not be reached with this token`);
     console.log(chalk.dim(`  ${ORGANIZATION_UNREACHABLE_HINT}`));

@@ -186,6 +186,7 @@ async function collectConfiguration(options: SetupOptions): Promise<ClaudeCodeCo
     productName,
     extraUsageEnabled: options.extraUsageEnabled,
     logToolDetails: options.logToolDetails,
+    logToolNames: options.logToolDetails === false ? true : undefined,
     teamId: options.teamId,
     managementEndpoint: options.managementEndpoint,
   };

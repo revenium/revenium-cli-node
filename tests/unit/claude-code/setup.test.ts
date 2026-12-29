@@ -209,18 +209,23 @@ describe("claude-code setup through the command line — tool-details opt-out", 
     };
   }
 
-  it("writes tool details off in both files when --no-log-tool-details is passed", async () => {
+  it("writes tool details off and tool names on in both files when --no-log-tool-details is passed", async () => {
     const { env, settings } = await runSetup(["--no-log-tool-details"]);
 
     expect(env.OTEL_LOG_TOOL_DETAILS).toBe("0");
+    expect(env.OTEL_LOG_TOOL_NAMES).toBe("1");
     expect(settings.env.OTEL_LOG_TOOL_DETAILS).toBe("0");
+    expect(settings.env.OTEL_LOG_TOOL_NAMES).toBe("1");
+    expect(settings.env.OTEL_LOG_TOOL_CONTENT).toBe("0");
   });
 
-  it("writes tool details on in both files when the flag is absent", async () => {
+  it("writes tool details on and no tool names key in both files when the flag is absent", async () => {
     const { env, settings } = await runSetup([]);
 
     expect(env.OTEL_LOG_TOOL_DETAILS).toBe("1");
+    expect(env).not.toHaveProperty("OTEL_LOG_TOOL_NAMES");
     expect(settings.env.OTEL_LOG_TOOL_DETAILS).toBe("1");
+    expect(settings.env).not.toHaveProperty("OTEL_LOG_TOOL_NAMES");
   });
 });
 

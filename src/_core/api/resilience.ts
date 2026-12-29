@@ -109,6 +109,8 @@ export function retryDelayMs(response: Response, attempt: number): number {
 }
 
 export function sanitizeErrorMessage(message: string, secret: string): string {
-  const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return message.replace(new RegExp(escaped, "g"), "***");
+  // fetch trims a header value before quoting it in its "invalid header value" error.
+  return [secret, secret.trim()]
+    .filter((form) => form.trim())
+    .reduce((redacted, form) => redacted.replaceAll(form, "***"), message);
 }

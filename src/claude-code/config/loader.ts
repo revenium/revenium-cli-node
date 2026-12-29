@@ -22,9 +22,10 @@ export interface ClaudeCodeConfig {
 
   teamId?: string;
 
-  // Claude Code only emits skill names on skill_activated when OTEL_LOG_TOOL_DETAILS=1.
   // Undefined means the config file predates the flag; false is a deliberate opt-out.
   logToolDetails?: boolean;
+
+  logToolNames?: boolean;
 
   // Explicit override for the management-plane API base (session attribution, etc.).
   // Undefined means "use the default" — resolved at call time via getManagementEndpoint().
@@ -56,6 +57,18 @@ function resolveEndpoint(env: Record<string, string>): string {
   return extractBaseEndpoint(env[ENV_VARS.OTLP_ENDPOINT] || DEFAULT_REVENIUM_URL);
 }
 
+function parseBinaryFlag(raw: string | undefined): boolean | undefined {
+  if (raw === "1") return true;
+  if (raw === "0") return false;
+  return undefined;
+}
+
+// Process env wins over the config file: the constant is documented as a shell-level
+// override (PRODUCT-2674 bug 2).
+export function resolveManagementEndpoint(configured: string | undefined): string | undefined {
+  return process.env[ENV_VARS.MGMT_ENDPOINT]?.trim() || configured || undefined;
+}
+
 export async function loadConfig(): Promise<ClaudeCodeConfig | null> {
   const configPath = getConfigPath();
 
@@ -73,14 +86,6 @@ export async function loadConfig(): Promise<ClaudeCodeConfig | null> {
       return null;
     }
 
-    const extraUsageEnabledRaw = env[ENV_VARS.EXTRA_USAGE_ENABLED];
-    const extraUsageEnabled =
-      extraUsageEnabledRaw === "1" ? true : extraUsageEnabledRaw === "0" ? false : undefined;
-
-    const logToolDetailsRaw = env[ENV_VARS.LOG_TOOL_DETAILS];
-    const logToolDetails =
-      logToolDetailsRaw === "1" ? true : logToolDetailsRaw === "0" ? false : undefined;
-
     const resourceAttrsStr = env[ENV_VARS.RESOURCE_ATTRIBUTES] || "";
     const resourceAttrs = parseOtelResourceAttributes(resourceAttrsStr);
 
@@ -96,15 +101,13 @@ export async function loadConfig(): Promise<ClaudeCodeConfig | null> {
       apiKey,
       endpoint: resolveEndpoint(env),
       email: env[ENV_VARS.SUBSCRIBER_EMAIL],
-      extraUsageEnabled,
+      extraUsageEnabled: parseBinaryFlag(env[ENV_VARS.EXTRA_USAGE_ENABLED]),
       organizationName,
       productName,
       teamId: env[ENV_VARS.TEAM_ID] || undefined,
-      logToolDetails,
-      // Process env wins over the config file: the constant is documented as a shell-level
-      // override (PRODUCT-2674 bug 2).
-      managementEndpoint:
-        process.env[ENV_VARS.MGMT_ENDPOINT]?.trim() || env[ENV_VARS.MGMT_ENDPOINT] || undefined,
+      logToolDetails: parseBinaryFlag(env[ENV_VARS.LOG_TOOL_DETAILS]),
+      logToolNames: parseBinaryFlag(env[ENV_VARS.LOG_TOOL_NAMES]),
+      managementEndpoint: resolveManagementEndpoint(env[ENV_VARS.MGMT_ENDPOINT]),
     };
   } catch {
     return null;

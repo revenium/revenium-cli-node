@@ -2,10 +2,11 @@ name: CI
 
 on:
   push:
-    branches: [main, deploy]
+    branches: [main]
   # Every PR, whatever it targets. Scoping this to main meant a stacked PR — a normal pattern in
   # this repo — ran no build-and-test at all, while still showing a green tick from the checks
-  # that did run. secret-scan.yml already uses this pattern.
+  # that did run. secret-scan.yml already uses this pattern. push stays main-only: a PR's own
+  # commits are covered by the pull_request event, so widening it here would only duplicate runs.
   pull_request:
     branches: ['**']
 
@@ -35,7 +36,6 @@ jobs:
 
       - run: npm run format:check
 
-      - run: npm run build
-      - run: npm run verify:public
+      - run: npm run prepublishOnly
 
       - run: npm test

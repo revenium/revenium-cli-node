@@ -7,7 +7,7 @@ import chalk from "chalk";
 import ora from "ora";
 import inquirer from "inquirer";
 import { loadConfig } from "../config/loader.js";
-import { resolveLogToolDetails } from "../config/claude-settings.js";
+import { resolveSkillNames } from "../config/claude-settings.js";
 import { getClaudeProjectsDir } from "../config/claude-config-dir.js";
 import { CLAUDE_HOME_DIR_NAME, CLAUDE_PROJECTS_DIR_NAME, ENV_VARS } from "../constants.js";
 import { MIDDLEWARE_SOURCE_BACKFILL, MIDDLEWARE_SOURCE_KEY } from "../../_core/constants.js";
@@ -74,6 +74,7 @@ interface JsonlEntry {
   isSidechain?: unknown;
   agentId?: unknown;
   entrypoint?: unknown;
+  isAbortedMidStream?: unknown;
   message?: {
     id?: string;
     model?: string;
@@ -101,6 +102,7 @@ export interface ParsedRecord {
   webSearchRequests?: number;
   costUsd?: number;
   stopReason?: string;
+  requestStatus?: string;
   skillName?: string;
   skillTrigger?: string;
   toolNames?: string[];
@@ -230,6 +232,7 @@ const SKILL_TRIGGER_BY_CALLER_TYPE = new Map<string, string>([["direct", "claude
 const SIDE_CALL_AGENT_ID = /^a(compact|prompt_suggestion|side_question)-[0-9a-f]+$/;
 const MAIN_THREAD_QUERY_SOURCE = "repl_main_thread";
 const HELPER_AGENT_QUERY_SOURCE = "agent:custom";
+const CANCELLED_REQUEST_STATUS = "cancelled";
 
 function readNonNegativeInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
@@ -255,6 +258,10 @@ function readWebSearchRequests(serverToolUse: unknown): number | undefined {
 
 function readCostUsd(cost: unknown): number | undefined {
   return typeof cost === "number" && Number.isFinite(cost) && cost > 0 ? cost : undefined;
+}
+
+function readRequestStatus(entry: JsonlEntry): string | undefined {
+  return entry.isAbortedMidStream === true ? CANCELLED_REQUEST_STATUS : undefined;
 }
 
 function normalizeStorableLabel(value: unknown): string | undefined {
@@ -351,6 +358,7 @@ export function parseJsonlLine(line: string, sinceDate: Date | null): StreamResu
       webSearchRequests: readWebSearchRequests(usage.server_tool_use),
       costUsd: readCostUsd(entry.costUSD),
       stopReason: entry.message.stop_reason,
+      requestStatus: readRequestStatus(entry),
       skillName,
       skillTrigger,
       toolNames: toolNames.length > 0 ? toolNames : undefined,
@@ -393,11 +401,10 @@ export function createOtlpPayload(
     email?: string;
     organizationName?: string;
     productName?: string;
-    logToolDetails?: boolean;
+    skillNamesAllowed?: boolean;
   },
 ): OTLPLogsPayload {
-  const { email, organizationName, productName, logToolDetails } = options;
-  const skillNamesAllowed = logToolDetails !== false;
+  const { email, organizationName, productName, skillNamesAllowed = true } = options;
 
   const logRecords = records
     .map((record) => {
@@ -467,6 +474,9 @@ export function createOtlpPayload(
 
       if (record.stopReason) {
         attributes.push({ key: "stop_reason", value: { stringValue: record.stopReason } });
+      }
+      if (record.requestStatus) {
+        attributes.push({ key: "request_status", value: { stringValue: record.requestStatus } });
       }
       if (record.skillName && skillNamesAllowed) {
         attributes.push({ key: "skill.name", value: { stringValue: record.skillName } });
@@ -755,15 +765,20 @@ export async function backfillCommand(options: BackfillOptions = {}): Promise<vo
   console.log(`  Cache read tokens:    ${totalCacheRead.toLocaleString()}`);
   console.log(`  Cache creation:       ${totalCacheCreation.toLocaleString()}`);
 
-  const logToolDetails = await resolveLogToolDetails(config);
-  if (logToolDetails.unreadablePath) {
+  const skillNames = await resolveSkillNames(config);
+  if (skillNames.unreadablePath) {
     console.log(
       chalk.yellow(
-        `\nWithholding skill names from the import: could not read ${logToolDetails.unreadablePath}`,
+        `\nWithholding skill names from the import: could not read ${skillNames.unreadablePath}`,
       ),
     );
-  } else if (logToolDetails.value === false) {
-    console.log(chalk.dim("\nWithholding skill names from the import (OTEL_LOG_TOOL_DETAILS=0)"));
+  } else if (skillNames.value === false) {
+    console.log(
+      chalk.dim(
+        "\nWithholding skill names from the import " +
+          "(OTEL_LOG_TOOL_DETAILS=0 without OTEL_LOG_TOOL_NAMES=1)",
+      ),
+    );
   }
 
   if (dryRun) {
@@ -795,7 +810,7 @@ export async function backfillCommand(options: BackfillOptions = {}): Promise<vo
       email,
       organizationName: config.organizationName,
       productName: config.productName,
-      logToolDetails: logToolDetails.value,
+      skillNamesAllowed: skillNames.value,
     });
 
     sendSpinner.text = `Sending batch ${batchNumber}/${totalBatches}...`;

@@ -237,7 +237,7 @@ describe("skill origin of an imported session", () => {
   function activationAttributesFor(line: string) {
     const { record } = parseJsonlLine(line, null);
     const activation = createOtlpPayload([record!], {
-      logToolDetails: true,
+      skillNamesAllowed: true,
     }).resourceLogs[0].scopeLogs[0].logRecords.find(
       (r) => r.body.stringValue === "claude_code.skill_activated",
     );

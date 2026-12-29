@@ -13,7 +13,6 @@ import 'dotenv/config';
 import {
   validateApiKey,
   checkEndpointHealth,
-  maskApiKey,
   detectShell,
   getProfilePath,
 } from "@revenium/cli";
@@ -26,7 +25,7 @@ async function main() {
 
   // 1. Validate API key format
   const keyResult = validateApiKey(API_KEY);
-  console.log("API Key:", maskApiKey(API_KEY));
+  console.log("API Key:", API_KEY ? "set" : "not set");
   console.log("Key valid:", keyResult.valid);
 
   if (!keyResult.valid) {

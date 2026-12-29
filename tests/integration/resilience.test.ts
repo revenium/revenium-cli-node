@@ -149,6 +149,38 @@ async function findClosedPortUrl(): Promise<string> {
   return `http://127.0.0.1:${port}`;
 }
 
+function trackRequestsInFlight(): () => number {
+  const realFetch = globalThis.fetch;
+  let inFlight = 0;
+
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (...args) => {
+    inFlight++;
+    try {
+      const response = await realFetch(...args);
+      return new Response(await response.text(), response);
+    } finally {
+      inFlight--;
+    }
+  });
+
+  return () => inFlight;
+}
+
+async function settleOnFakeClock<T>(work: Promise<T>, requestsInFlight: () => number): Promise<T> {
+  let settled = false;
+  const markSettled = () => {
+    settled = true;
+  };
+  work.then(markSettled, markSettled);
+
+  while (!settled) {
+    await new Promise((resolve) => setImmediate(resolve));
+    if (!settled && requestsInFlight() === 0) await vi.advanceTimersToNextTimerAsync();
+  }
+
+  return work;
+}
+
 describe("resilience integration", () => {
   const originalEnv = { ...process.env };
 
@@ -176,11 +208,21 @@ describe("resilience integration", () => {
 
     beforeEach(() => {
       server.reset();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
     });
 
     it("retries on 503 and succeeds on third attempt, never twice within a second", async () => {
       const payload = createTestPayload(generateTestSessionId(), "test-resilience");
-      const result = await sendOtlpLogs(server.baseUrl, "test-key", payload);
+      const requestsInFlight = trackRequestsInFlight();
+      const result = await settleOnFakeClock(
+        sendOtlpLogs(server.baseUrl, "test-key", payload),
+        requestsInFlight,
+      );
 
       expect(result).toHaveProperty("id");
       expect(server.requestCount).toBe(3);

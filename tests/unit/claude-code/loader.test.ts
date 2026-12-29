@@ -229,6 +229,24 @@ describe("loadConfig: OTEL_LOG_TOOL_DETAILS", () => {
   });
 });
 
+describe("loadConfig: OTEL_LOG_TOOL_NAMES", () => {
+  it("reads the flag as enabled when the config sets it to 1", async () => {
+    mockReadFile.mockResolvedValue(
+      buildEnvContent({ OTEL_LOG_TOOL_NAMES: "1" }) as unknown as Buffer,
+    );
+
+    const config = await loadConfig();
+    expect(config?.logToolNames).toBe(true);
+  });
+
+  it("leaves the flag undefined when the config does not set it", async () => {
+    mockReadFile.mockResolvedValue(buildEnvContent() as unknown as Buffer);
+
+    const config = await loadConfig();
+    expect(config?.logToolNames).toBeUndefined();
+  });
+});
+
 describe("loadConfig — every key the writer emits survives a round-trip", () => {
   it("rebuilds an identical telemetry env from the file it wrote", async () => {
     const original: ClaudeCodeConfig = {
@@ -242,6 +260,7 @@ describe("loadConfig — every key the writer emits survives a round-trip", () =
       blockPolicy: "hard-block",
       teamId: "teamHash123",
       logToolDetails: false,
+      logToolNames: true,
       managementEndpoint: "https://api.revenium.ai",
     };
     mockReadFile.mockResolvedValue(generateEnvContent(original) as unknown as Buffer);

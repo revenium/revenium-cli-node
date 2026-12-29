@@ -5,6 +5,7 @@ import { setupCommand, type SetupOptions } from "../commands/setup.js";
 import { statusCommand } from "../commands/status.js";
 import { testCommand } from "../commands/test.js";
 import { backfillCommand } from "../commands/backfill.js";
+import { TOOL_NAMES_MIN_CLAUDE_CODE_VERSION } from "../constants.js";
 import { installEnvProxyDispatcher } from "../../_core/net/proxy.js";
 import pkg from "../../../package.json";
 
@@ -62,9 +63,10 @@ program
   .option("--extra-usage-enabled", "Set CLAUDE_CODE_EXTRA_USAGE_ENABLED=1 in SDK config")
   .option(
     "--no-log-tool-details",
-    "Write OTEL_LOG_TOOL_DETAILS=0 instead of 1. Claude Code then redacts skill names on " +
-      "skill_activated and Revenium cannot attribute plugin skill usage. Applies to live " +
-      "telemetry and to backfill, which withholds skill names from imported history",
+    "Write OTEL_LOG_TOOL_DETAILS=0 and OTEL_LOG_TOOL_NAMES=1 instead of OTEL_LOG_TOOL_DETAILS=1. " +
+      "Tool inputs stay out of telemetry; skill, plugin, MCP server and MCP tool names are still " +
+      `reported from Claude Code ${TOOL_NAMES_MIN_CLAUDE_CODE_VERSION}, and backfill imports ` +
+      "skill names and never tool inputs",
   )
   .action(async (options: CliSetupOptions) => {
     await setupCommand(toSetupOptions(options));
