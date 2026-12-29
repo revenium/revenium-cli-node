@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-29
+
+### Changed
+
+- `revenium-metering setup --no-log-tool-details` now writes `OTEL_LOG_TOOL_NAMES=1` next to
+  `OTEL_LOG_TOOL_DETAILS=0`, so tool inputs stay out of telemetry while skill names keep reaching
+  Revenium: live from Claude Code 2.1.352, and through `backfill`. From that version Claude Code
+  also reports plugin, MCP server and MCP tool names under this setting. `status` and `backfill`
+  treat `OTEL_LOG_TOOL_NAMES=1` as releasing skill names. A configuration that opted out earlier
+  keeps withholding skill names, including after `status --fix`, until
+  `setup --no-log-tool-details` is run again; `status` prints that command. As in Claude Code, a
+  developer's own `OTEL_LOG_TOOL_NAMES=1` keeps skill names under an organization policy that only
+  turns `OTEL_LOG_TOOL_DETAILS` off; a policy that also sets `OTEL_LOG_TOOL_NAMES=0` withholds
+  them, live and from `backfill`.
+
+### Fixed
+
+- `revenium-metering status` and `revenium-metering backfill` now read the Claude Code settings an
+  organization ships as drop-in files in `managed-settings.d`, next to `managed-settings.json`,
+  applied in name order over it as Claude Code does. A fleet that turns `OTEL_LOG_TOOL_DETAILS` off
+  in a drop-in no longer gets skill names imported by `backfill`, and `status` names the drop-in
+  each overridden variable comes from. A drop-in or a `managed-settings.d` directory that cannot be
+  read is reported and withholds skill names.
+- On Windows, `revenium-metering status` and `revenium-metering backfill` now read the Claude Code
+  policy an organization sets in the `HKLM\SOFTWARE\Policies\ClaudeCode` registry key, which
+  Claude Code obeys over `managed-settings.json`. A fleet that turns `OTEL_LOG_TOOL_DETAILS` and
+  `OTEL_LOG_TOOL_NAMES` off there no longer gets skill names imported by `backfill`, and `status`
+  names the registry policy as the source of each variable it overrides. An unreadable policy is
+  reported and withholds skill names. The registry is read only on Windows.
+- On macOS, `revenium-metering status` and `revenium-metering backfill` now read the Claude Code
+  policy an organization pushes as a `com.anthropic.claudecode` configuration profile, from
+  `/Library/Managed Preferences`. As in Claude Code, each variable the profile sets overrides
+  `managed-settings.json`, which still applies the variables the profile leaves unset, and a plist
+  boolean counts as `1` or `0`. The exception, also as in Claude Code and also for the Windows
+  registry policy: the `OTEL_EXPORTER_OTLP_*`, `OTEL_LOG_*` and `OTEL_LOGS_EXPORTER` variables come
+  as one group from the highest managed source that sets any of them. A fleet that turns `OTEL_LOG_TOOL_DETAILS` and
+  `OTEL_LOG_TOOL_NAMES` off there no longer gets skill names imported by `backfill`, and `status`
+  names the profile as the source of each variable it overrides. A per-user profile takes
+  precedence over the device-level one, and an unreadable profile is reported and withholds skill
+  names. The profile is read only on macOS.
+- `revenium-metering status` names the managed source a telemetry variable comes from, and no
+  longer suggests re-running `setup` for a value only the organization's policy can change.
+- `revenium-copilot status` now exits 1 when its GitHub check does not pass: the organization
+  cannot be reached with the token, the token cannot read the Copilot usage metrics, or the GitHub
+  API returns an error. The printed output is unchanged. Without a local GitHub credential the
+  GitHub check is skipped and the exit status depends only on the Revenium check.
+
 ## [2.3.0] - 2026-12-18
 
 ### Changed
@@ -704,6 +751,7 @@ Maintenance release. No functional changes to the CLI.
 - OTLP telemetry format for usage data transmission
 - 106 unit and integration tests
 
+[2.4.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v2.4.0
 [2.3.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v2.3.0
 [2.2.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v2.2.0
 [2.1.0]: https://github.com/revenium/revenium-cli-node/releases/tag/v2.1.0

@@ -74,8 +74,8 @@ async function sendOtlpRequest(
 
       const errorText = await response.text();
       clearTimeout(timeoutId);
-      const sanitizedError = sanitizeErrorMessage(errorText, apiKey);
-      const errorMsg = `OTLP request failed: ${response.status} ${response.statusText} - ${sanitizedError}`;
+      const sanitizedError = sanitizeErrorMessage(`${response.statusText} - ${errorText}`, apiKey);
+      const errorMsg = `OTLP request failed: ${response.status} ${sanitizedError}`;
 
       if (isNonRetryable4xx(response.status)) {
         throw new Error(errorMsg);

@@ -1,11 +1,11 @@
 import 'dotenv/config';
-import { verifyApiKey, maskApiKey } from "@revenium/cli";
+import { verifyApiKey } from "@revenium/cli";
 
 const API_KEY = process.env.REVENIUM_API_KEY!;
 const ENDPOINT = process.env.REVENIUM_ENDPOINT || "https://api.revenium.ai";
 
 async function main() {
-  console.log("Verifying API key:", maskApiKey(API_KEY));
+  console.log("API Key:", API_KEY ? "set" : "not set");
 
   const isValid = await verifyApiKey(ENDPOINT, API_KEY);
 

@@ -4,13 +4,17 @@ import { loadConfig, configExists, getConfigPath } from "../config/loader.js";
 import {
   applyTelemetryEnv,
   readTelemetryEnvSources,
-  resolveLogToolDetails,
+  resolveSkillNamesFrom,
 } from "../config/claude-settings.js";
-import type { LogToolDetailsResolution, TelemetryEnvReport } from "../config/claude-settings.js";
+import type {
+  SkillNamesResolution,
+  TelemetryEnvReport,
+  TelemetryEnvSources,
+} from "../config/claude-settings.js";
 import type { ClaudeCodeConfig } from "../config/loader.js";
 import { checkEndpointHealth } from "../../_core/api/health-check.js";
 import { maskApiKey, maskEmail } from "../../_core/utils/masking.js";
-import { ENV_VARS } from "../constants.js";
+import { ENV_VARS, TOOL_NAMES_MIN_CLAUDE_CODE_VERSION } from "../constants.js";
 
 export interface StatusOptions {
   fix?: boolean;
@@ -28,40 +32,70 @@ async function applyTelemetryFix(config: ClaudeCodeConfig): Promise<void> {
   console.log(chalk.yellow(`  Could not update ${result.path}: ${result.error}`));
 }
 
-function reportTelemetry(report: TelemetryEnvReport): void {
-  if (report.error) {
-    console.log(chalk.red(`  Could not read ${report.path}: ${report.error}`));
+const MANAGED_BY_ORGANIZATION = "(managed by your organization; this CLI never rewrites it)";
+
+function managedOrigin(sources: TelemetryEnvSources, key: string): string | undefined {
+  const origin = sources.origin[key];
+  return origin === sources.effective.path ? undefined : origin;
+}
+
+function reportUnreadable(report: TelemetryEnvReport): void {
+  console.log(chalk.red(`  Could not read ${report.path}: ${report.error}`));
+}
+
+function reportTelemetry(sources: TelemetryEnvSources): void {
+  const { effective } = sources;
+  if (effective.error) {
+    reportUnreadable(effective);
     return;
   }
 
-  const enabled =
-    report.env[ENV_VARS.TELEMETRY_ENABLED] === "1" && !!report.env[ENV_VARS.OTLP_ENDPOINT];
+  const telemetryOn = effective.env[ENV_VARS.TELEMETRY_ENABLED] === "1";
+  const endpoint = effective.env[ENV_VARS.OTLP_ENDPOINT];
+  const enabled = telemetryOn && !!endpoint;
+  const decidingKey =
+    telemetryOn && !endpoint ? ENV_VARS.OTLP_ENDPOINT : ENV_VARS.TELEMETRY_ENABLED;
+  const managedBy = managedOrigin(sources, decidingKey);
+  const source = managedBy ?? effective.path;
 
   if (enabled) {
-    console.log(chalk.green(`  Telemetry is enabled for Claude Code in ${report.path}`));
-  } else {
-    console.log(chalk.yellow(`  Telemetry is not enabled for Claude Code in ${report.path}`));
-    console.log(chalk.dim("  Run: revenium-metering setup"));
+    console.log(chalk.green(`  Telemetry is enabled for Claude Code in ${source}`));
+    return;
   }
+
+  console.log(chalk.yellow(`  Telemetry is not enabled for Claude Code in ${source}`));
+  console.log(
+    chalk.dim(managedBy ? `  ${MANAGED_BY_ORGANIZATION}` : "  Run: revenium-metering setup"),
+  );
 }
 
 function describeResolutionSource(
+  key: string,
   envValue: string | undefined,
-  resolved: LogToolDetailsResolution,
+  resolved: SkillNamesResolution,
+  managedBy: string | undefined,
 ): string {
   if (resolved.unreadablePath) return `could not read ${resolved.unreadablePath}`;
-  return envValue === undefined
-    ? "OTEL_LOG_TOOL_DETAILS unset"
-    : `OTEL_LOG_TOOL_DETAILS=${envValue}`;
+  if (envValue === undefined) return `${key} unset`;
+  return managedBy ? `${key}=${envValue} in ${managedBy}` : `${key}=${envValue}`;
+}
+
+function describeLiveTelemetry(key: string, envValue: string | undefined): string {
+  if (envValue !== "1") return "redacted in live telemetry";
+  return key === ENV_VARS.LOG_TOOL_NAMES
+    ? `reported in live telemetry from Claude Code ${TOOL_NAMES_MIN_CLAUDE_CODE_VERSION}`
+    : "reported in live telemetry";
 }
 
 // The backfill half of this message comes from the same resolution backfill itself uses, so the two
 // commands cannot disagree about whether an import carries skill names.
-function reportSkillNames(report: TelemetryEnvReport, resolved: LogToolDetailsResolution): void {
-  const envValue = report.env[ENV_VARS.LOG_TOOL_DETAILS];
-  const live = envValue === "1" ? "reported in live telemetry" : "redacted in live telemetry";
+function reportSkillNames(sources: TelemetryEnvSources, resolved: SkillNamesResolution): void {
+  const key = resolved.decidingKey;
+  const envValue = sources.effective.env[key];
+  const managedBy = managedOrigin(sources, key);
+  const live = describeLiveTelemetry(key, envValue);
   const backfill = resolved.value === false ? "withheld from backfill" : "imported by backfill";
-  const source = describeResolutionSource(envValue, resolved);
+  const source = describeResolutionSource(key, envValue, resolved, managedBy);
   const line = `  Skill names: ${live}, ${backfill} (${source})`;
 
   if (envValue === "1" && resolved.value === true) {
@@ -71,26 +105,43 @@ function reportSkillNames(report: TelemetryEnvReport, resolved: LogToolDetailsRe
 
   console.log(chalk.yellow(line));
 
+  if (resolved.unreadablePath) return;
+
   if (envValue === "0") {
+    const organizationManaged = managedBy ?? managedOrigin(sources, ENV_VARS.LOG_TOOL_NAMES);
     console.log(
-      chalk.dim("  Re-run setup without --no-log-tool-details to attribute plugin skill usage."),
+      chalk.dim(
+        organizationManaged
+          ? `  ${MANAGED_BY_ORGANIZATION}`
+          : "  Run: revenium-metering setup --no-log-tool-details to keep skill names without " +
+              "tool inputs",
+      ),
     );
     return;
   }
 
-  if (!resolved.unreadablePath) {
-    console.log(chalk.dim("  Run: revenium-metering status --fix"));
-  }
+  console.log(chalk.dim("  Run: revenium-metering status --fix"));
 }
 
-function reportManagedOverrides(managed: TelemetryEnvReport): void {
-  const overridden = Object.keys(managed.env);
+function reportManagedSource(source: TelemetryEnvReport, origin: Record<string, string>): void {
+  if (source.error) {
+    reportUnreadable(source);
+    return;
+  }
+
+  const overridden = Object.keys(source.env).filter((key) => origin[key] === source.path);
   if (overridden.length === 0) return;
 
   console.log(
-    chalk.yellow(`  ${managed.path} overrides: ${overridden.sort().join(", ")}`) +
-      chalk.dim(" (managed by your organization; this CLI never rewrites it)"),
+    chalk.yellow(`  ${source.path} overrides: ${overridden.sort().join(", ")}`) +
+      chalk.dim(` ${MANAGED_BY_ORGANIZATION}`),
   );
+}
+
+function reportManagedOverrides({ managed, origin }: TelemetryEnvSources): void {
+  for (const source of managed) {
+    reportManagedSource(source, origin);
+  }
 }
 
 export async function statusCommand(options: StatusOptions = {}): Promise<void> {
@@ -134,14 +185,14 @@ export async function statusCommand(options: StatusOptions = {}): Promise<void> 
     await applyTelemetryFix(config);
   }
 
-  const { managed, effective } = await readTelemetryEnvSources();
+  const sources = await readTelemetryEnvSources();
 
   console.log("\n" + chalk.bold("Claude Code settings:"));
-  reportTelemetry(effective);
-  reportManagedOverrides(managed);
+  reportTelemetry(sources);
+  reportManagedOverrides(sources);
 
   console.log("\n" + chalk.bold("Skill attribution:"));
-  reportSkillNames(effective, await resolveLogToolDetails(config));
+  reportSkillNames(sources, resolveSkillNamesFrom(config, sources));
 
   console.log("\n" + chalk.bold("Endpoint Health:"));
   const spinner = ora("  Testing connectivity...").start();

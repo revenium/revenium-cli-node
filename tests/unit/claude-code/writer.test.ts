@@ -235,6 +235,21 @@ describe("generateEnvContent: skill name attribution", () => {
     expect(output).not.toContain("OTEL_LOG_TOOL_DETAILS='1'");
   });
 
+  it("keeps tool names on alongside the opt-out when configured to", () => {
+    const output = generateEnvContent({
+      ...minimalConfig,
+      logToolDetails: false,
+      logToolNames: true,
+    });
+    expect(output).toContain("OTEL_LOG_TOOL_NAMES='1'");
+    expect(output).toContain("OTEL_LOG_TOOL_DETAILS='0'");
+    expect(output).toContain("OTEL_LOG_TOOL_CONTENT='0'");
+  });
+
+  it("writes no OTEL_LOG_TOOL_NAMES by default", () => {
+    expect(generateEnvContent(minimalConfig)).not.toContain("OTEL_LOG_TOOL_NAMES");
+  });
+
   it("pins tool output off so a pre-existing OTEL_LOG_TOOL_CONTENT=1 cannot ship it", () => {
     expect(generateEnvContent(minimalConfig)).toContain("OTEL_LOG_TOOL_CONTENT='0'");
     expect(generateEnvContent({ ...minimalConfig, logToolDetails: false })).toContain(

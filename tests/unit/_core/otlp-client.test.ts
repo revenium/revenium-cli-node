@@ -12,6 +12,7 @@ vi.mock("../../../src/_core/api/rate-limiter.js", async (importOriginal) => {
 import { sendOtlpLogs, sendOtlpTraces } from "../../../src/_core/api/otlp-client.js";
 import { enforceRateLimit } from "../../../src/_core/api/rate-limiter.js";
 import type { OTLPLogsPayload } from "../../../src/_core/types/index.js";
+import { runsOfFourFound } from "../../helpers/key-leaks.js";
 
 const mockPayload: OTLPLogsPayload = {
   resourceLogs: [
@@ -123,6 +124,30 @@ describe("sendOtlpLogs", () => {
     await expect(sendOtlpLogs("https://api.revenium.ai", apiKey, mockPayload)).rejects.toThrow(
       "OTLP request failed: 503",
     );
+  });
+
+  it("removes the key from the status text of a persistent 503", async () => {
+    const secret = ["quokka", "zephyr", "jigsaw", "mollusk"].join("-");
+    const repeatedKey = `${["rev", "mk", ""].join("_")}${secret}`;
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status: 503,
+      statusText: `Unavailable for ${repeatedKey}`,
+      text: () => Promise.resolve("unavailable"),
+      headers: new Headers(),
+    });
+
+    const failure: Error = await sendOtlpLogs(
+      "https://api.revenium.ai",
+      repeatedKey,
+      mockPayload,
+    ).then(
+      () => new Error("expected the request to fail"),
+      (error: Error) => error,
+    );
+
+    expect(failure.message).toBe("OTLP request failed: 503 Unavailable for *** - unavailable");
+    expect(runsOfFourFound(secret, failure.message)).toEqual([]);
   });
 
   it("throws immediately on non-retryable 4xx", async () => {

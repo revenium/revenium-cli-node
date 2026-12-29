@@ -103,6 +103,13 @@ export const LOG_FIELDS: FieldDefinition[] = [
     required: false,
   },
   {
+    key: "request_status",
+    type: "stringValue",
+    scope: "log",
+    platforms: ["claude-code"],
+    required: false,
+  },
+  {
     key: "skill.name",
     type: "stringValue",
     scope: "log",

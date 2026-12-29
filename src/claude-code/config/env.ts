@@ -12,6 +12,7 @@ export const TELEMETRY_ENV_KEYS: string[] = [
   ENV_VARS.OTLP_PROTOCOL,
   ENV_VARS.LOGS_EXPORTER,
   ENV_VARS.LOG_TOOL_DETAILS,
+  ENV_VARS.LOG_TOOL_NAMES,
   ENV_VARS.LOG_TOOL_CONTENT,
   ENV_VARS.RESOURCE_ATTRIBUTES,
   ENV_VARS.SUBSCRIBER_EMAIL,
@@ -41,6 +42,9 @@ export function buildClaudeCodeEnv(config: ClaudeCodeConfig): Record<string, str
 
   if (config.email) {
     env[ENV_VARS.SUBSCRIBER_EMAIL] = config.email;
+  }
+  if (config.logToolNames) {
+    env[ENV_VARS.LOG_TOOL_NAMES] = "1";
   }
   if (config.extraUsageEnabled !== undefined) {
     env[ENV_VARS.EXTRA_USAGE_ENABLED] = config.extraUsageEnabled ? "1" : "0";

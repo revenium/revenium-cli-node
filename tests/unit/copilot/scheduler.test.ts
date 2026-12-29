@@ -26,7 +26,11 @@ vi.mock("../../../src/_core/api/resilience.js", async (importOriginal) => {
 import { runSyncCycle, SyncWatcher } from "../../../src/copilot/core/sync/scheduler.js";
 import { createBillingReport } from "../../../src/copilot/core/billing-match.js";
 import { computeBreakdownHash } from "../../../src/copilot/core/sync/deduplicator.js";
-import { SentRecordLog, utcDayKey } from "../../../src/_core/sync/sent-record-log.js";
+import {
+  SentRecordLog,
+  countSentRecords,
+  utcDayKey,
+} from "../../../src/_core/sync/sent-record-log.js";
 import { DEFAULT_OVERLAP_DAYS, USAGE_RETENTION_DAYS } from "../../../src/copilot/constants.js";
 import type {
   CopilotConfig,
@@ -92,6 +96,23 @@ function sentRecordsFor(...days: CopilotUsageDay[]): Record<string, string[]> {
     }
   }
   return log.toState();
+}
+
+function crowdEachDayTo(
+  recordsPerDay: number,
+  sentRecords: Record<string, string[]>,
+): Record<string, string[]> {
+  return Object.fromEntries(
+    Object.entries(sentRecords).map(([day, oldest]) => [
+      day,
+      [
+        ...oldest,
+        ...Array.from({ length: recordsPerDay - oldest.length }, (_, index) =>
+          `${day}-${index}`.padStart(oldest[0].length, "0"),
+        ),
+      ],
+    ]),
+  );
 }
 
 function yieldDays(...pages: CopilotUsageDay[][]) {
@@ -559,35 +580,48 @@ describe("runSyncCycle delivery guarantees", () => {
   });
 
   it("a second cycle over a window larger than the former hash cap sends nothing", async () => {
-    const crowdedDays = ["2026-06-02", "2026-06-03"].map((day) => ({
+    const refetchedDays = ["2026-06-02", "2026-06-03"].map((day) => ({
       ...DAY,
       day,
-      breakdown: Array.from({ length: 52_500 }, (_, index) =>
+      breakdown: Array.from({ length: 250 }, (_, index) =>
         breakdown({ user_login: `dev-${day}-${index}` }),
       ),
     }));
 
-    yieldDays(crowdedDays);
+    const deliveredEarlier = refetchedDays.map((day) => ({
+      ...day,
+      breakdown: day.breakdown.slice(0, -125),
+    }));
+
+    loadState.mockResolvedValue({
+      ...INITIAL_STATE,
+      sentRecords: crowdEachDayTo(52_375, sentRecordsFor(...deliveredEarlier)),
+    });
+    yieldDays(refetchedDays);
     sendTracesWithResult.mockResolvedValue({ success: true });
 
     const first = await runSyncCycle(CONFIG, CREDENTIAL, { billingReport: createBillingReport() });
 
-    expect(first.result.sent).toBe(105_000);
+    expect(first.result.sent).toBe(250);
+    expect(first.result.duplicatesSkipped).toBe(250);
 
     loadState.mockResolvedValue(saveState.mock.calls.at(-1)?.[0] as SyncState);
     sendTracesWithResult.mockClear();
-    yieldDays(crowdedDays);
+    yieldDays(refetchedDays);
 
     const second = await runSyncCycle(CONFIG, CREDENTIAL, { billingReport: createBillingReport() });
 
     expect(second.result.sent).toBe(0);
-    expect(second.result.duplicatesSkipped).toBe(105_000);
+    expect(second.result.duplicatesSkipped).toBe(500);
     expect(sendTracesWithResult).not.toHaveBeenCalled();
 
+    const savedByFirstCycle = saveState.mock.calls[0][0] as SyncState;
+    expect(countSentRecords(savedByFirstCycle.sentRecords)).toBe(105_000);
+
     const newcomers = {
-      ...crowdedDays[1],
+      ...refetchedDays[1],
       breakdown: [
-        ...crowdedDays[1].breakdown,
+        ...refetchedDays[1].breakdown,
         ...Array.from({ length: 500 }, (_, index) =>
           breakdown({ user_login: `newcomer-${index}` }),
         ),
@@ -596,12 +630,12 @@ describe("runSyncCycle delivery guarantees", () => {
 
     loadState.mockResolvedValue(saveState.mock.calls.at(-1)?.[0] as SyncState);
     sendTracesWithResult.mockResolvedValue({ success: true });
-    yieldDays([crowdedDays[0], newcomers]);
+    yieldDays([refetchedDays[0], newcomers]);
 
     const third = await runSyncCycle(CONFIG, CREDENTIAL, { billingReport: createBillingReport() });
 
     expect(third.result.sent).toBe(500);
-    expect(third.result.duplicatesSkipped).toBe(105_000);
+    expect(third.result.duplicatesSkipped).toBe(500);
   });
 
   it("a second cycle with progress older than the retention bound sends nothing", async () => {

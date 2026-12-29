@@ -131,7 +131,8 @@ Scope the credentials to the assistant's own process
 
 `revenium-metering status`, `revenium-gemini status`, `revenium-copilot status` and
 `revenium-codex status` exit 1 when their connection check to Revenium fails or cannot run, so
-scripts and CI can rely on their exit status.
+scripts and CI can rely on their exit status. `revenium-copilot status` also exits 1 when its
+GitHub Copilot API check with a local GitHub credential fails.
 
 ## Installation
 
@@ -274,13 +275,14 @@ Interactive setup wizard for Claude Code metering.
 | `--endpoint <url>`      | Revenium API endpoint (default: `https://api.revenium.ai`)                 |
 | `--organization <name>` | Organization name                                                          |
 | `--product <name>`      | Product name                                                               |
-| `--no-log-tool-details` | Write `OTEL_LOG_TOOL_DETAILS=0` instead of `1` (skill names stay redacted in live telemetry and are withheld from `backfill`) |
+| `--no-log-tool-details` | Write `OTEL_LOG_TOOL_DETAILS=0` and `OTEL_LOG_TOOL_NAMES=1` instead of `OTEL_LOG_TOOL_DETAILS=1` (tool inputs stay out of telemetry; skill, plugin, MCP server and MCP tool names are still reported live from Claude Code 2.1.352, and skill names are imported by `backfill`) |
 
 #### `status`
 
 Displays current configuration (masked credentials), the telemetry variables Claude Code reads
-from `~/.claude/settings.json` (including any your organization's managed settings override),
-skill name attribution, and endpoint health with latency.
+from `~/.claude/settings.json` (including any your organization's managed settings, its
+`HKLM\SOFTWARE\Policies\ClaudeCode` registry policy on Windows or its `com.anthropic.claudecode`
+configuration profile on macOS override), skill name attribution, and endpoint health with latency.
 
 | Option  | Description                                                                             |
 | ------- | --------------------------------------------------------------------------------------- |
@@ -316,10 +318,13 @@ before. A value of either option that matches no project, or a folder name that 
 project answers to, sends nothing and exits non-zero, and once either option is given, records whose
 project could not be read are left out.
 
-When `OTEL_LOG_TOOL_DETAILS=0` is in effect — set in `~/.claude/settings.json`, in your
-organization's `managed-settings.json`, or in the Revenium configuration — the import withholds
-skill names: no `skill.name` attribute and no skill activation events are sent, while every usage
-record, with its token counts and cost, is still imported.
+When `OTEL_LOG_TOOL_DETAILS=0` is in effect without `OTEL_LOG_TOOL_NAMES=1` — set in
+`~/.claude/settings.json`, in your organization's `managed-settings.json`, the
+`managed-settings.d/*.json` files next to it, Windows registry policy or macOS configuration
+profile, or in the Revenium configuration — the import withholds skill names: no `skill.name`
+attribute and no skill activation events are sent, while every usage record, with its token counts
+and cost, is still imported. `setup --no-log-tool-details` writes both variables, so its imports
+keep skill names; the import never carries tool inputs.
 
 Cache writes are reported both as a flat total (`cache_creation_tokens`) and, when the session file
 carries the breakdown, split by TTL into `cache_creation_1h_tokens` and `cache_creation_5m_tokens`.
@@ -329,9 +334,18 @@ not change what an import costs. The other signals do: the `speed` of each call 
 way, when present, and is already read by Revenium, and each call also carries its inference region
 (`inference_geo`), its web-search count (`web_search_requests`, only when the call ran at least one
 search) and, when the session file records it, the cost Claude Code itself computed for that call
-(`cost_usd`). An imported call therefore prices like its live counterpart, which means fast-mode
-calls, calls that ran web searches and calls with a recorded cost can import at a higher figure than
-the same sessions imported by an earlier version.
+(`cost_usd`). Fast-mode calls, calls that ran web searches and calls with a recorded cost can
+therefore import at a higher figure than the same sessions imported by an earlier version. Session
+files from recent Claude Code versions record no cost, so Revenium prices those calls from their
+tokens.
+
+From Claude Code 2.1.349 the live export reports every try of a request on its own, including failed
+tries, background requests and startup checks that session files do not record, so an import of a
+period totals less than live metering of the same sessions. A reply you interrupted while it was
+streaming is imported with the partial usage the session file kept for it and is marked
+`request_status: cancelled`. A call metered live and also imported is not counted twice when its
+session file kept the call's request id: both records then carry the same `request_id`, which
+Revenium uses as the call's identity.
 
 Each imported call also carries its label (`query_source`: main conversation, helper agent,
 compaction, prompt suggestion or side question) and the surface the session was launched from
@@ -587,14 +601,15 @@ and the lever that stops it:
 
 | CLI             | Prompt text                                      | Tool arguments                                    | Tool output                          | How to turn it off                                                                             |
 | --------------- | ------------------------------------------------ | ------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Claude Code     | No                                               | Yes — tool inputs ride along with the tool name   | No — `setup` writes `OTEL_LOG_TOOL_CONTENT=0` | `setup --no-log-tool-details` writes `OTEL_LOG_TOOL_DETAILS=0`; skill names then stay redacted in live telemetry and are withheld from `backfill` |
+| Claude Code     | No                                               | Yes — tool inputs ride along with the tool name   | No — `setup` writes `OTEL_LOG_TOOL_CONTENT=0` | `setup --no-log-tool-details` writes `OTEL_LOG_TOOL_DETAILS=0` with `OTEL_LOG_TOOL_NAMES=1`; tool inputs stay out, while skill, plugin, MCP server and MCP tool names are still reported (Claude Code 2.1.352 or later) and skill names are imported by `backfill` |
 | Gemini CLI      | Yes — `gemini_cli.api_request` carries `request_text` | Yes — `gemini_cli.tool_call` carries `function_args` | Yes — `gemini_cli.api_response` carries `response_text` | Partial: `setup` writes `GEMINI_TELEMETRY_LOG_PROMPTS=false`, which drops `user_prompt.prompt` and `gen_ai.input.messages` only; the events above have no switch, so the only full opt-out is turning Gemini telemetry off |
 | Codex CLI       | No — `setup` writes `log_user_prompt = false`    | Yes — `codex.tool_result` carries `arguments`     | Yes — `codex.tool_result` carries `output` | `setup --no-log-tool-details` writes `exporter = "none"`; usage then comes from `backfill`     |
 | GitHub Copilot  | No                                               | No                                                | No                                   | N/A — usage is pulled from GitHub's org metrics API, nothing is read from your machine         |
 
 `--no-log-tool-details` means different things on the two CLIs it exists on. On Claude Code it
-redacts skill names in live telemetry and withholds them from `backfill`, and metering keeps
-running. On Codex it turns live export off entirely.
+leaves tool inputs out of live telemetry while skill, plugin, MCP server and MCP tool names keep
+flowing live from Claude Code 2.1.352, skill names are still imported by `backfill`, and metering
+keeps running. On Codex it turns live export off entirely.
 
 Codex can truncate tool output through `[otel] tool_result = { max_bytes = N }`, but tool
 **arguments** are emitted untruncated and have no field-level switch, so disabling the exporter is
@@ -675,21 +690,37 @@ These are read from the process environment, not from a configuration file.
 For `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and `NODE_EXTRA_CA_CERTS`, see
 [Corporate networks](#corporate-networks-proxy-and-tls-inspection).
 
-### Skill Name Attribution (`OTEL_LOG_TOOL_DETAILS`)
+### Skill Name Attribution (`OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_NAMES`)
 
 Claude Code redacts the skill name on its `skill_activated` telemetry event unless
-`OTEL_LOG_TOOL_DETAILS=1` is set in the process environment. Without it, plugin skill usage arrives
-at Revenium as `custom_skill` with no name, so per-skill cost attribution is not possible.
+`OTEL_LOG_TOOL_DETAILS=1` or, from Claude Code 2.1.352, `OTEL_LOG_TOOL_NAMES=1` is set in the
+process environment. Without either, plugin skill usage arrives at Revenium as `custom_skill` with
+no name, so per-skill cost attribution is not possible. `OTEL_LOG_TOOL_NAMES=1` reports skill,
+plugin, MCP server and MCP tool names without tool inputs, which is what
+`setup --no-log-tool-details` writes alongside `OTEL_LOG_TOOL_DETAILS=0`.
 
 `setup` writes `OTEL_LOG_TOOL_DETAILS=1` into the `env` block of `~/.claude/settings.json` by
 default. Configurations written before this flag existed do not have it. Run
 `revenium-metering status --fix` to re-apply the settings, then start a new Claude Code session.
 
 The opt-out covers imported history too. `backfill` reads the value Claude Code itself obeys —
-`~/.claude/settings.json`, overridden by your organization's `managed-settings.json`, falling back
-to the Revenium configuration — and with `OTEL_LOG_TOOL_DETAILS=0` it sends usage records without
-any skill name and without skill activation events. If either settings file cannot be read, the
-import withholds skill names and names the file it could not read.
+`~/.claude/settings.json`, overridden by your organization's `managed-settings.json`, itself
+overridden by the `managed-settings.d/*.json` files next to it, applied in name order, all of them
+overridden on Windows by the `HKLM\SOFTWARE\Policies\ClaudeCode` registry policy or on macOS by a
+`com.anthropic.claudecode` configuration profile, falling back to the Revenium configuration — and
+with `OTEL_LOG_TOOL_DETAILS=0` and no `OTEL_LOG_TOOL_NAMES=1` it sends usage records without any
+skill name and without skill activation events. Each variable is
+resolved on its own, as Claude Code does, so a developer's `OTEL_LOG_TOOL_NAMES=1` keeps skill names
+under an organization policy that only sets `OTEL_LOG_TOOL_DETAILS=0`; to keep them out, the policy
+also sets `OTEL_LOG_TOOL_NAMES=0`. Among the organization's own sources, Claude Code takes the
+`OTEL_EXPORTER_OTLP_*`, `OTEL_LOG_*` and `OTEL_LOGS_EXPORTER` variables as one group from the
+highest source that sets any of them, and `backfill` does the same: a registry policy or
+configuration profile that sets `OTEL_LOG_TOOL_DETAILS=0` replaces all of those variables from
+`managed-settings.json`, so it also sets `OTEL_LOG_TOOL_NAMES=0` to keep skill names out. A
+configuration that opted out before `setup` wrote
+`OTEL_LOG_TOOL_NAMES` keeps withholding skill names until `setup --no-log-tool-details` is run
+again. If any of these sources cannot be read, the import
+withholds skill names and names the source it could not read.
 
 Privacy: see [What leaves your machine](#what-leaves-your-machine).
 
@@ -843,7 +874,8 @@ and a missing required option fails immediately naming the flag you need to pass
 1. Check that `~/.claude/settings.json` is valid JSON — `setup` reports the problem and leaves the
    file untouched rather than overwriting a file it cannot parse
 2. Run `revenium-metering status` to see which telemetry variables Claude Code currently reads, and
-   whether your organization's managed settings override any of them
+   whether your organization's managed settings, Windows registry policy or macOS configuration
+   profile override any of them
 3. Run `revenium-metering status --fix` to re-apply them
 4. A backup is created before any modification (`~/.claude/settings.json.revenium-backup-<timestamp>`)
 
@@ -862,12 +894,16 @@ For CLI `sync` and `backfill` specifically:
 
 ### Skills show as `custom_skill` with no name
 
-Claude Code only emits the skill name when `OTEL_LOG_TOOL_DETAILS=1` is in its environment.
-Sessions started from a configuration written before the flag existed report unnamed skills.
+Claude Code only emits the skill name when `OTEL_LOG_TOOL_DETAILS=1`, or `OTEL_LOG_TOOL_NAMES=1`
+on Claude Code 2.1.352 or later, is in its environment. Sessions started from a configuration
+written before either flag existed report unnamed skills.
 
 1. Run `revenium-metering status`. It reports `Skill names: redacted in live telemetry` when the
    flag is missing
-2. Run `revenium-metering status --fix` to re-apply the telemetry settings
+2. Run `revenium-metering status --fix` to re-apply the telemetry settings. If you opted out with
+   `--no-log-tool-details` before `setup` wrote `OTEL_LOG_TOOL_NAMES`, run
+   `revenium-metering setup --no-log-tool-details` instead; `status --fix` keeps that opt-out as it
+   was
 3. Start a new Claude Code session. Already-running sessions keep the old environment
 
 ### Test metric shows 0 processed events

@@ -8,7 +8,24 @@ import {
   getBackoffMaxMs,
   getTargetTps,
   getStartupStaggerMs,
+  sanitizeErrorMessage,
 } from "../../../src/_core/api/resilience.js";
+
+describe("sanitizeErrorMessage", () => {
+  it("removes a key that the message quotes without its outer white space", () => {
+    const quoted = `"abc\ndef" is an invalid header value`;
+
+    const sanitized = sanitizeErrorMessage(quoted, "\n abc\ndef \n");
+
+    expect(sanitized).toBe(`"***" is an invalid header value`);
+  });
+
+  it.each(["", " ", "\n"])("leaves the message alone when the secret is blank: %j", (secret) => {
+    const message = "request failed\nafter one retry";
+
+    expect(sanitizeErrorMessage(message, secret)).toBe(message);
+  });
+});
 
 describe("jitteredBackoff", () => {
   it("returns value within expected range for each attempt", () => {

@@ -124,6 +124,19 @@ describe("copilot statusCommand connectivity", () => {
     expect(process.exitCode).toBe(0);
   });
 
+  it.each([
+    { status: "organization-unreachable" },
+    { status: "metrics-unreadable" },
+    { status: "failed", message: "GitHub API error: 503 Service Unavailable" },
+  ])("exits 1 when the GitHub check reports $status while Revenium is healthy", async (access) => {
+    mocks.checkCopilotAccess.mockResolvedValue(access);
+
+    await statusCommand();
+
+    expect(output).toContain("Revenium API healthy");
+    expect(process.exitCode).toBe(1);
+  });
+
   it("exits 1 when the Revenium API is unhealthy", async () => {
     mocks.checkCopilotAccess.mockResolvedValue({ status: "connected" });
     vi.mocked(checkEndpointHealth).mockResolvedValueOnce({

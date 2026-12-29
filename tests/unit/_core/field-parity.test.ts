@@ -57,6 +57,14 @@ function makeClaudeSkillRecord(): ParsedRecord {
   };
 }
 
+function makeClaudeInterruptedRecord(): ParsedRecord {
+  return {
+    ...makeClaudeRecord(),
+    stopReason: undefined,
+    requestStatus: "cancelled",
+  };
+}
+
 function extractAllLogAttributes(payload: Record<string, unknown>) {
   const rl = payload.resourceLogs as Array<Record<string, unknown>>;
   const sl = rl[0].scopeLogs as Array<Record<string, unknown>>;
@@ -178,6 +186,17 @@ describe("Claude Code backfill field parity", () => {
     for (const attr of attrs) {
       expect(registeredKeys, `unregistered field: ${attr.key}`).toContain(attr.key);
     }
+  });
+
+  it("sends the request status of an interrupted reply as a registered string field", () => {
+    const payload = createOtlpPayload([makeClaudeInterruptedRecord()], {});
+    const requestStatus = extractLogAttributes(payload).find((a) => a.key === "request_status");
+    const registered = getFieldsForPlatform("claude-code", "log").find(
+      (f) => f.key === "request_status",
+    );
+
+    expect(requestStatus?.value).toEqual({ stringValue: "cancelled" });
+    expect(registered?.type).toBe("stringValue");
   });
 
   it("all log attribute types match the registry", () => {
